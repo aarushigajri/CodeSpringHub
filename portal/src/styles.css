@@ -197,13 +197,15 @@ ul.plain { padding-left: 18px; margin: 0; }
 .picker { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .picker-path { display: flex; gap: 6px; padding: 8px; border-bottom: 1px solid var(--border); background: var(--bg); }
 .picker-path input { font-family: var(--mono); font-size: 0.85rem; }
-.crumbs { padding: 6px 12px; font-size: 0.85rem; border-bottom: 1px solid var(--border); }
+.crumbs { padding: 6px 12px; font-size: 0.85rem; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .picker-list, .asset-list { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; }
 .row { text-align: left; border: none; border-bottom: 1px solid var(--border); border-radius: 0; padding: 7px 12px; display: flex; gap: 8px; justify-content: space-between; background: var(--surface); width: 100%; }
 .row:hover { background: var(--accent-soft); }
 .row.file { color: var(--muted); font-size: 0.9rem; }
 .row.on { background: var(--accent-soft); font-weight: 600; }
 .picker-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; background: var(--bg); }
+.picker-foot > span { min-width: 0; overflow-wrap: anywhere; }
+.picker-foot > button { flex-shrink: 0; }
 .pad { padding: 12px; }
 .describe .asset-list { border: 1px solid var(--border); border-radius: 6px; margin: 8px 0; max-height: 220px; }
 pre.result { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 12px; overflow: auto; max-height: 420px; font-size: 0.82rem; white-space: pre-wrap; }
