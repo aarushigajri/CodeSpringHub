@@ -30,19 +30,21 @@ with open(here / "calls.jsonl", "a") as fh:
     fh.write(json.dumps({{"cmd": cmd, "args": args, "spec": spec,
                          "csl_env": sorted(k for k in os.environ if k.startswith("CSL_"))}}) + "\n")
 state = (here / "state").read_text().strip() if (here / "state").exists() else "running"
+# CodeSpringApp's own results root for this person (not always ~/csl_results); no file = an app too old to say
+root = (here / "results_root").read_text().strip() if (here / "results_root").exists() else None
 def out(x, code=0):
     print(json.dumps(x)); sys.exit(code)
 if cmd == "catalog":
     version = int((here / "spec_version").read_text()) if (here / "spec_version").exists() else 1
     peaks_ok = (here / "peaks_runnable").exists()
-    out({{"ok": True, "spec_version": version, "pipelines": [{{"id": "rnaseq", "runnable_from_hub": True}}, {{"id": "atac", "runnable_from_hub": peaks_ok}}, {{"id": "chip", "runnable_from_hub": peaks_ok}}],
+    out({{"ok": True, "spec_version": version, **({{"results_root": root}} if root else {{}}), "pipelines": [{{"id": "rnaseq", "runnable_from_hub": True}}, {{"id": "atac", "runnable_from_hub": peaks_ok}}, {{"id": "chip", "runnable_from_hub": peaks_ok}}],
          "rnaseq": {{"references": [], "default_reference": {{}}, "adapters_r1": {{"Illumina Universal TruSeq RNA": "AGATC"}},
                     "features": ["gene_name"], "gsea_genesets": ["MSigDB_Hallmark_2020"], "limits": {{}}}}}})
 if cmd in ("check", "start"):
     if spec["project_name"] == "taken":
         out({{"ok": False, "errors": ["A results folder for 'taken' already exists."]}}, 2)
     kind = spec.get("pipeline", "rnaseq")
-    plan = {{"pipeline": kind, "project_id": {{"rnaseq": "rna"}}.get(kind, kind) + "/" + spec["project_name"], "results_dir": "/r/" + spec["project_name"],
+    plan = {{"pipeline": kind, "project_id": {{"rnaseq": "rna"}}.get(kind, kind) + "/" + spec["project_name"], "results_dir": (root or "/r") + "/" + spec["project_name"],
             "steps": [{{"step": "STAR"}}, {{"step": "DESeq2"}}] + ([{{"step": "GSEA"}}] if spec.get("gsea") else []),
             "samples": ["c1", "c2"], "groups": {{"group": {{"x": 1, "y": 1}}}}, "reference": "Mouse GRCm39",
             "codespringapp": "/x", "codespringlab": "/y"}}
@@ -348,6 +350,35 @@ def test_check_storage_reports_free_space_and_the_range(suite):
         runs.check_storage(USER, "ds:lab-a/scripts")
     with pytest.raises(Forbidden):
         runs.check_storage("ann")
+
+
+def test_check_storage_and_the_plan_measure_codespringapps_results_root(suite, tmp_path, monkeypatch):
+    # CodeSpringApp may keep someone's results off their home filesystem (e.g. gajri's on /grid/bsr/data);
+    # check_storage must ask it, not assume ~/csl_results, so it agrees with plan_analysis and the run.
+    from codespringhub import storage
+    app_root = tmp_path / "elsewhere" / "csl_results"
+    (suite / "CodeSpringApp" / "bin" / "results_root").write_text(str(app_root))
+    monkeypatch.setenv("CODESPRINGHUB_RESULTS_ROOT", str(tmp_path / "wrong"))
+    measured = []
+    real_free = storage.free_space
+    monkeypatch.setattr(storage, "free_space", lambda where: measured.append(Path(where)) or real_free(where))
+    out = runs.check_storage(USER, "ds:lab-a/reads", "fastq")
+    assert measured[-1] == app_root and out["results_location"] == storage._location_label(app_root)
+    assert runs.check_storage(USER)["results_location"] == storage._location_label(app_root)
+    p = plan()
+    assert Path(p["plan"]["results_dir"]).parent == app_root and measured[-1] == app_root / "exp1"
+    assert p["plan"]["storage"]["results_location"] == storage._location_label(app_root / "exp1")
+
+
+def test_check_storage_falls_back_when_codespringapp_cannot_say(suite, tmp_path, monkeypatch):
+    from codespringhub import storage
+    monkeypatch.setenv("CODESPRINGHUB_RESULTS_ROOT", str(tmp_path / "fallback"))
+    want = storage._location_label(tmp_path / "fallback")
+    assert runs.check_storage(USER)["results_location"] == want  # catalog has no results_root (older app)
+    (suite / "CodeSpringApp" / "bin" / "codespring-run").unlink()
+    assert runs.results_root() == tmp_path / "fallback"  # app not installed
+    monkeypatch.delenv("CODESPRINGHUB_RESULTS_ROOT")
+    assert runs.results_root() == Path.home() / "csl_results"
 
 
 def test_the_plan_leads_with_storage_and_a_run_that_cannot_fit_is_refused(suite, monkeypatch):
