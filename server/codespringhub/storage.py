@@ -38,7 +38,8 @@ RANGE = (0.8, 1.3)  # low / high, as multiples of the typical estimate; recommen
 
 
 def results_root() -> Path:
-    """Where CodeSpringApp puts this person's results (its default, ~/csl_results)."""
+    """Fallback for where results go, when CodeSpringApp can't say (runs.results_root asks it first):
+    CODESPRINGHUB_RESULTS_ROOT, else CodeSpringApp's usual default, ~/csl_results."""
     return Path(os.environ.get("CODESPRINGHUB_RESULTS_ROOT", Path.home() / "csl_results"))
 
 
@@ -111,7 +112,7 @@ def estimate_rnaseq(raw_bytes: int, trim: bool = True) -> dict:
 
 def report(raw_bytes: int | None = None, n_files: int = 0, trim: bool = True, where: Path | None = None) -> dict:
     """Free space where results go and, if the raw input is known, the RNA-seq estimate and a verdict."""
-    where = Path(where) if where else results_root()
+    where = Path(where) if where else results_root()  # callers pass CodeSpringApp's root (runs.results_root)
     out = {"results_location": _location_label(where), **free_space(where)}
     out["note"] = ("Free space is for the whole filesystem; a group or fileset quota, if any, may be lower. "
                    "Raw FASTQs are not copied: results are written next to your other CodeSpringApp projects.")

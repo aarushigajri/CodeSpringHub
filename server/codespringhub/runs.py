@@ -101,6 +101,19 @@ def _cli(command: str, *args: str, spec: dict | None = None, timeout: int = 180)
     return answer
 
 
+def results_root() -> Path:
+    """Where CodeSpringApp puts this person's results, asked from CodeSpringApp itself (its catalog's
+    results_root), so check_storage measures the same folder that plan_analysis shows and the run
+    writes to. CodeSpringApp's rule isn't always ~/csl_results (some people's results live on
+    another filesystem). If CodeSpringApp can't answer (not installed, or too old to say), fall back
+    to storage.results_root()."""
+    try:
+        root = _cli("catalog", timeout=60).get("results_root")
+    except HubError:
+        root = None
+    return Path(root) if root else storage.results_root()
+
+
 def _require_self(user: str):
     """Runs execute under the account running this Hub process; never on someone else's behalf."""
     if user != getpass.getuser():
@@ -171,7 +184,7 @@ def check_storage(user, dataset_id=None, fastq_folder="", trim_adapters=True) ->
     """Free space where this person's results go, plus the RNA-seq estimate for a dataset if given."""
     _require_self(user)
     if not dataset_id:
-        out = storage.report()
+        out = storage.report(where=results_root())
     else:
         ds = get_dataset(user, dataset_id)
         if ds.kind != "data":
@@ -179,7 +192,7 @@ def check_storage(user, dataset_id=None, fastq_folder="", trim_adapters=True) ->
         fastq_dir = resolve_asset(ds, fastq_folder)
         if not fastq_dir.is_dir():
             raise HubError("fastq_folder must be a folder inside the dataset.")
-        out = _input_storage(fastq_dir, None, bool(trim_adapters))
+        out = _input_storage(fastq_dir, None, bool(trim_adapters), results_root())
         out["input"] = {"dataset": dataset_id, "folder": fastq_folder or "(whole dataset)"}
     out["next"] = storage.tool_text_rule()
     return out
@@ -297,7 +310,7 @@ def plan_analysis(user, dataset_id, project_name, species, fastq_folder="", desi
     plan.pop("codespringapp", None)
     plan.pop("codespringlab", None)
     plan["input"] = {"dataset": dataset_id, "folder": fastq_folder or "(whole dataset)"}
-    results_dir = Path(plan.get("results_dir") or storage.results_root())
+    results_dir = Path(plan.get("results_dir") or results_root())
     if peaks:  # free space and raw size; the RNA-seq output estimate doesn't apply, so none is given
         plan["storage"] = storage.report(where=results_dir)
         raw, n = storage.raw_fastq_bytes(fastq_dir, _design_filenames(design, design_path))
@@ -402,7 +415,7 @@ def start_analysis(user, plan_id, user_confirmed=False) -> dict:
     runs = _check_run_limit()
     est = (record["plan"].get("storage") or {}).get("rnaseq_estimate") or {}
     storage.require_room(est.get("typical_bytes", 0),
-                         Path(record["plan"].get("results_dir") or storage.results_root()))
+                         Path(record["plan"].get("results_dir") or results_root()))
     result = _cli("start", spec=record["spec"])
     record["used"] = time.time()
     path.write_text(json.dumps(record, indent=2))
