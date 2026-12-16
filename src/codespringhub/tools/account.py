@@ -9,6 +9,7 @@ from ..core.config import settings
 from ..core.envelope import NextStep, ok
 from ..core.identity import current_user
 from ..services.knowledge import bsr_contacts
+from ..services.personal import context_is_empty
 from .registry import FIRST_USE_CREATED, REGISTRY, enabled_tools, hub_tool
 
 Topic = Literal["overview", "knowledge", "data", "runs", "inference", "account"]
@@ -30,15 +31,6 @@ TOPIC_SUMMARY: dict[str, str] = {
     "inference": "Run BSR-approved models; every result is labelled as a prediction.",
     "account": "Who you are on the Hub, your setup, and links to the portal and CodeSpringApp.",
 }
-
-
-def _context_is_empty(text: str) -> bool:
-    body = [
-        ln
-        for ln in text.splitlines()
-        if ln.strip() and not ln.startswith(("#", "<!--", "---", "title:", "scope:"))
-    ]
-    return not body
 
 
 @hub_tool(
@@ -64,7 +56,7 @@ def hub_help(topic: Topic = "overview") -> dict[str, Any]:
     ]
 
     next_steps: list[NextStep] = []
-    context_empty = _context_is_empty(space.context_page.read_text(encoding="utf-8"))
+    context_empty = context_is_empty(space.context_page.read_text(encoding="utf-8"))
     if context_empty:
         next_step = "Fill in your context page so answers fit your work."
         if "hub_open" in REGISTRY:
