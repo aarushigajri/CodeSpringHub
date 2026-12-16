@@ -41,6 +41,7 @@ from .redact import Masker
 
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 SCOPES = ("bsr", "nf-core", "lab", "mine")
+INFERENCE_TASK = "inference"
 STATE_NAMES = {"complete": "finished"}
 SHEET_NAMES = ("samplesheet", "sample_sheet", "samples", "design", "metadata")
 MAX_SHEET_ROWS = 5000
@@ -89,6 +90,8 @@ def catalog(cfg: Settings, assay: str | None, organism: str | None, scope: str |
     out = csp.call(cfg, "catalog")
     rows = []
     for p in out.get("pipelines", []):
+        if INFERENCE_TASK in (p.get("task") or []):
+            continue  # models are listed by infer_models (spec card E6)
         kind = _scope_of(p)
         if scope and kind != scope:
             continue

@@ -26,6 +26,11 @@ All notable changes, newest first. Versions follow semantic versioning (decision
   are marked), resolves dataset files for file inputs and path parameters, checks storage (input x 3
   for FASTQ pipelines, x 2 scRNA-seq, x 1 otherwise) and shows a preview; run_submit re-checks and
   refuses if the dataset changed. Paths are swapped for labels (<results>, ds:..., ~, <csp>).
+- Inference (E6): infer_models lists BSR-approved models (csp pipelines with task inference and a
+  complete model card) and shows one model's card. Models run through the run_ tools: run_plan refuses
+  unapproved models and warns when the dataset's organism or assay is outside the intended use;
+  run_outputs labels results as predictions and repeats the caution. run_catalog leaves models out.
+  The proposed model card layout is in docs/model-card.md, to agree with James.
 - Runs are linked to their dataset, so data_describe lists them.
 - Replies that are over the size limit keep one-item lists and shrink what is inside them.
 - codespringhub-data: register a data folder from the shell until the portal's folder picker exists.

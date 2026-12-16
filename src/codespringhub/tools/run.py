@@ -17,7 +17,7 @@ from ..core.config import settings
 from ..core.envelope import NextStep, ok
 from ..core.errors import InvalidInput, PlanExpired
 from ..core.identity import current_user
-from ..services import csp, data, runs
+from ..services import csp, data, models, runs
 from .registry import REGISTRY, hub_tool
 
 NEXT_BY_STATE: dict[str, list[NextStep]] = {
@@ -55,6 +55,11 @@ def run_catalog(
     out = runs.catalog(cfg, assay, organism, scope)
     warnings = [] if out["pipelines"] else ["No pipeline matches those filters."]
     return ok(out, next=nxt, refs=[p["id"] for p in out["pipelines"]], warnings=warnings)
+
+
+def plan_name(built: runs.Built) -> str | None:
+    name = built.pipeline.get("name")
+    return str(name) if name else None
 
 
 def _preview(built: runs.Built, plan: dict[str, Any], store: dict[str, Any], card: data.Card | None) -> str:
@@ -114,12 +119,23 @@ def run_plan(
     user = current_user()
     card = data.get(cfg, user, dataset_id) if dataset_id else None
     built = runs.build(cfg, user, pipeline, card, project, params or {}, groups, files, run_mode)
+    is_model = models.is_model(built.pipeline)
+    outside: list[str] = []
+    if is_model:
+        models.check_for_run(built.pipeline)
+        outside = models.out_of_scope(built.pipeline, card)
     plan = runs.csp_plan(cfg, built.spec, built.masker)
     results_dir = Path(plan["results_dir"])
     store = runs.storage(built.pipeline, built.inputs, results_dir)
     warnings = built.warnings + [built.masker.text(w) for w in plan.get("warnings", [])]
     if store["free_bytes"] - store["needed_bytes"] < runs.STORAGE_MARGIN * store["free_bytes"]:
         warnings.append("This run would use most of the free space where results go.")
+    if outside:
+        warnings.append(
+            "This dataset is outside the model's intended use: "
+            + "; ".join(outside)
+            + ". Its predictions may not be reliable here; BSR can talk it through with you."
+        )
     stored = plans.create(
         cfg,
         user,
@@ -128,10 +144,22 @@ def run_plan(
             "spec": built.spec,
             "dataset_id": dataset_id,
             "proposed": any("proposed" in s["from"] for s in built.samples),
+            "model": (
+                {"name": plan_name(built), "version": built.pipeline.get("version"), "out_of_scope": outside}
+                if is_model
+                else None
+            ),
         },
         runs.fingerprint(built, card),
     )
     preview = _preview(built, plan, store, card)
+    if is_model:
+        use = built.pipeline["model_card"]["intended_use"]
+        preview += "\nOutput: predictions, labelled with the model and its version"
+        if use.get("cell_types"):
+            preview += (
+                f"\nModel is meant for: {', '.join(map(str, use['cell_types']))} (please check this fits)"
+            )
     if warnings:
         preview += "\n\nPlease note:\n" + "\n".join(f"- {w}" for w in warnings)
     preview += "\n\nStart this run?"
@@ -148,6 +176,7 @@ def run_plan(
         "run_id": plan["run_id"],
         "storage": {k: v for k, v in store.items() if not k.endswith("_bytes")},
         "warnings": warnings,
+        "model": {"out_of_scope": outside} if is_model else None,
     }
     return ok(
         out,
@@ -209,6 +238,7 @@ def run_submit(plan_id: str, confirmed: bool = False) -> dict[str, Any]:
             "dataset_id": dataset_id,
             "submitted": started,
             "groups_proposed": plan.payload.get("proposed", False),
+            "model": plan.payload.get("model"),
         },
     )
     mask.add(out["results_dir"], "<results>")
@@ -370,6 +400,18 @@ def run_outputs(run_id: str, output: str | None = None, rows: int = 10) -> dict[
         result["preview"] = mask.any(preview)
     ready = [i for i in items if i["exists"]]
     say = f"{len(ready)} of {len(items)} outputs are ready."
+    model = (runs.records(cfg, user).get(run_id) or {}).get("model")
+    if model:
+        for i in items:
+            i["prediction"] = True
+        result["model"] = model
+        say = models.label(model.get("name"), model.get("version")) + " " + say
+        if model.get("out_of_scope"):
+            say += (
+                " Caution: the input was outside the model's intended use ("
+                + "; ".join(model["out_of_scope"])
+                + "); BSR can talk the results through with you."
+            )
     nxt: list[NextStep] = []
     if "hub_open" in REGISTRY:
         nxt.append({"tool": "hub_open", "why": "open the run in the Results Explorer"})

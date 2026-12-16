@@ -153,4 +153,5 @@ def test_server_lists_enabled_tools():
         "run_outputs",
         "run_logs",
         "run_control",
+        "infer_models",
     ]

@@ -45,6 +45,7 @@ ignore = ["S101", "E501"]  # asserts are fine; the formatter handles line length
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S", "PTH"]
+"tests/test_models.py" = ["F811"]  # reuses test_runs fixtures by import
 
 # B6: mypy, strict on core/
 [tool.mypy]
