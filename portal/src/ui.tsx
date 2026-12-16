@@ -42,6 +42,8 @@ export function Link(props: { to: string; children: ReactNode; className?: strin
   );
 }
 
+export const TAGLINE = ["Science makes life better.", "We make science easier."] as const;
+
 // ---- settings shared by every page --------------------------------------------------------------
 
 export type Prefs = { details: boolean };
@@ -155,7 +157,7 @@ export function when(iso?: string | null): string {
   return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
-export function Icon({ name }: { name: "home" | "space" | "data" | "runs" | "pipes" | "book" | "gear" | "plug" | "doc" | "clock" | "sun" | "moon" | "search" | "results" | "play" }) {
+export function Icon({ name }: { name: "home" | "space" | "data" | "runs" | "pipes" | "book" | "gear" | "plug" | "doc" | "clock" | "sun" | "moon" | "search" | "results" | "play" | "info" }) {
   const paths: Record<string, ReactNode> = {
     home: <path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />,
     space: (
@@ -202,6 +204,12 @@ export function Icon({ name }: { name: "home" | "space" | "data" | "runs" | "pip
     ),
     results: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
     play: <path d="M7 4l13 8-13 8z" />,
+    info: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 11v5M12 8h.01" />
+      </>
+    ),
   };
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -222,19 +230,27 @@ export function Logo() {
   );
 }
 
-// ---- CodeSpringApp: opened by James's launcher; the portal only links to it ---------------------
-
+// ---- CodeSpringApp: one click opens it (the Hub starts it if needed) --------------------------
 
 export function useAppOpener() {
   const [dialog, setDialog] = useState<{ command: string; launcher: string; warning?: string } | null>(null);
   const open = async (runId?: string) => {
+    // Open the tab inside the click itself, or the browser blocks it as a pop-up; the App can take a
+    // minute to start, so the tab says so until its link arrives.
+    const tab = window.open("", "_blank");
+    if (tab) {
+      tab.opener = null;
+      tab.document.title = "Opening CodeSpringApp";
+      tab.document.body.style.cssText = "font-family:system-ui,sans-serif;background:#0b1222;color:#e8edf7;padding:3rem";
+      tab.document.body.textContent = "Opening CodeSpringApp… (the first time it can take up to a minute)";
+    }
     try {
       const r = await _api.app(runId);
-      if (r.data.link) {
-        window.open(r.data.link, "_blank", "noopener");
-        if (r.warnings?.length) setDialog({ command: r.data.command, launcher: r.data.launcher, warning: r.warnings[0] });
-      } else setDialog({ command: r.data.command, launcher: r.data.launcher });
+      if (tab) tab.location.href = r.data.link;
+      else window.open(r.data.link, "_blank", "noopener");
+      if (r.warnings?.length) setDialog({ command: r.data.command, launcher: r.data.launcher, warning: r.warnings[0] });
     } catch (e) {
+      tab?.close();
       setDialog({ command: "codespring app", launcher: "https://github.com/jamesrouse1/CodeSpringLauncher", warning: e instanceof ApiError ? e.error.message : String(e) });
     }
   };
@@ -250,7 +266,7 @@ function AppDialog(props: { command: string; launcher: string; warning?: string;
     <dialog ref={ref} className="modal" onClose={props.onClose} aria-labelledby="app-dialog-title">
       <h2 id="app-dialog-title">Open CodeSpringApp</h2>
       {props.warning ? <p className="muted">{props.warning}</p> : null}
-      <p style={{ margin: 0 }}>CodeSpringApp opens from your laptop with the CodeSpring launcher. In your laptop's terminal, run:</p>
+      <p style={{ margin: 0 }}>If it didn't open, open it with the CodeSpring launcher. In your laptop's terminal, run:</p>
       <div className="cmd">
         <code>{props.command}</code>
         <button className="btn small" onClick={() => copied.copy(props.command)}>

@@ -109,14 +109,17 @@ def record(
     }
 
 
-SHARED_DIR_MODE = 0o3770  # setgid + sticky: the group adds files, only a file's owner removes it
+# setgid + sticky, group rwx, others -wx: a "drop box". Everyone at CSHL runs the Hub under their own
+# account, so anyone may add their own file, but only the admins' group can list the folder, and the
+# files themselves are 0640 (the person and the admins' group). Sticky: nobody removes others' files.
+SHARED_DIR_MODE = 0o3773
 
 
 def shared_dir(path: Path, root: Path) -> None:
-    """Create a folder that everyone in the install's group writes into (a day's audit or app log).
+    """Create a folder that everyone writes into (a day's audit or app log, or var/users).
 
-    Like v1's var/events: group rwx, nobody else, setgid so files keep the group, sticky so people
-    can't delete or rename each other's files. Only folders made here are chmod-ed (never an existing
+    Drop-box mode (SHARED_DIR_MODE): setgid so files get the admins' group, sticky so people can't
+    delete or rename each other's files, and others may add files but not list them. Only folders made here are chmod-ed (never an existing
     one, which on GPFS may carry an inherited ACL that a chmod would replace)."""
     root.mkdir(parents=True, exist_ok=True)  # var/ itself is set up with the install, never chmod-ed here
     missing: list[Path] = []
@@ -145,7 +148,12 @@ def write(settings: Settings, stream: Stream, user: str, rec: Mapping[str, Any])
         line = json.dumps(rec, ensure_ascii=False, default=str, separators=(",", ":")) + "\n"
         # 0o640: the person and the admins' group can read it; nobody else. On GPFS the folder's
         # inherited ACL decides, so the mode is never changed afterwards (a chmod would replace it).
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o640)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o640)
+        # In a drop-box folder anyone could make a file named after someone else first: never write
+        # into a file that isn't this account's own (it could be readable by whoever made it).
+        if os.fstat(fd).st_uid != os.geteuid():
+            os.close(fd)
+            raise PermissionError(f"{path.name} belongs to another account")
         with os.fdopen(fd, "a", encoding="utf-8") as fh:
             fh.write(line)
         return True

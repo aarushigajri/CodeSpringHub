@@ -531,9 +531,7 @@ def create_app(cfg: Settings, user: str, *, dist: Path | None = None) -> FastAPI
             {
                 "name": "CodeSpringApp",
                 "ok": True,
-                "detail": f"running on port {found.port}"
-                if found
-                else f"not running; open it with `{codespringapp.LAUNCH_APP}`",
+                "detail": f"running on port {found.port}" if found else "starts when you open it",
             }
         )
         claude["last_used_ago"] = _ago(last) if last else None
@@ -546,12 +544,12 @@ def create_app(cfg: Settings, user: str, *, dist: Path | None = None) -> FastAPI
             }
         )
 
-    # ---- CodeSpringApp (link out only) -------------------------------------------------------
+    # ---- CodeSpringApp (started if needed, opened with a one-time link) --------------------
 
     @app.get("/api/app")
-    def app_where(request: Request, run_id: str | None = None) -> JSONResponse:
-        """Where the person's App is, and a link to a run's results in it. The App itself is
-        opened by the launcher (`codespring app`); the portal never starts or serves it."""
+    def app_open(request: Request, run_id: str | None = None) -> JSONResponse:
+        """A one-click link into the person's App (at a run's results when given), starting it if
+        needed. The portal never serves or passes through the App: the browser opens it directly."""
         need_session(request)
         project = None
         warnings: list[str] = []
@@ -564,15 +562,20 @@ def create_app(cfg: Settings, user: str, *, dist: Path | None = None) -> FastAPI
                     warnings.append(
                         "CodeSpringApp has no page for this run, so the link opens the App's start page."
                     )
+            opened = codespringapp.open_link(cfg, project)
         except HubError as e:
             return _hub_error(e)
-        found = codespringapp.running()
+        if opened["port"] != connect.app_port(user):
+            warnings.append(
+                f"CodeSpringApp is on port {opened['port']}, not your usual one, so it may not load. "
+                f"If not, run `{codespringapp.LAUNCH_APP}` on your laptop."
+            )
         return JSONResponse(
             {
                 "ok": True,
                 "data": {
-                    "running": found is not None,
-                    "link": codespringapp.link(found, project) if found else None,
+                    "link": opened["link"],
+                    "started_now": opened["started_now"],
                     "command": codespringapp.LAUNCH_APP,
                     "launcher": codespringapp.LAUNCHER_URL,
                 },

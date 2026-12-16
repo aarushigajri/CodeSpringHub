@@ -18,7 +18,7 @@ from codespringhub.core import config, user_space
 from codespringhub.core.errors import NotFound
 from codespringhub.core.identity import current_user
 from codespringhub.portal import server
-from codespringhub.services import codespringapp, csp, data, runs
+from codespringhub.services import codespringapp, connect, csp, data, runs
 from codespringhub.services import portal as svc
 from codespringhub.tools.account import hub_open
 from test_data import CATALOG
@@ -269,31 +269,63 @@ def test_not_built_page(client):
     assert "aren't built" in client.get("/").text
 
 
-# ---- CodeSpringApp: link out only ---------------------------------------------------------------
+# ---- CodeSpringApp: started if needed, one-click links -------------------------------------------
 
 
 @pytest.fixture
-def app_running(monkeypatch):
-    monkeypatch.setattr(codespringapp, "running", lambda: codespringapp.App(1, 23456))
+def app_up(monkeypatch):
+    """A running App on port 23456, never really started; project configs for one run."""
+    monkeypatch.setattr(codespringapp, "ensure", lambda cfg: (codespringapp.App(1, 23456), False))
     monkeypatch.setattr(runs, "status", lambda cfg, run_id, wait_seconds=0: {"state": "complete"})
     configs = codespringapp.home() / "project_configs" / "rna"
     configs.mkdir(parents=True)
     (configs / "ppard_bsr_rnaseq.py").write_text('# codespring_run = 01AB-ppard\nanalysis_type = "rna"\n')
 
 
-def test_app_link_for_a_run(cfg, user, client, app_running):
+def _ticket_ok(link: str) -> bool:
+    ticket = link.split("#ticket=")[1]
+    path = codespringapp.home() / "open_tickets" / ticket
+    return path.is_file() and (path.stat().st_mode & 0o777) == 0o600 and float(path.read_text()) > time.time()
+
+
+def test_app_link_for_a_run(cfg, user, client, app_up):
     sign_in(cfg, user, client)
     d = client.get("/api/app", params={"run_id": "01AB-ppard"}).json()["data"]
-    assert d["running"] and d["link"] == "http://localhost:23456/?project=rna%2Fppard_bsr_rnaseq&view=results"
+    assert d["link"].startswith("http://localhost:23456/?project=rna%2Fppard_bsr_rnaseq&view=results#ticket=")
+    assert _ticket_ok(d["link"])
     other = client.get("/api/app", params={"run_id": "other-run"}).json()
-    assert other["data"]["link"] == "http://localhost:23456/" and other["warnings"]
+    assert other["data"]["link"].startswith("http://localhost:23456/#ticket=") and other["warnings"]
 
 
-def test_app_not_running_gives_the_launcher_command(cfg, user, client, monkeypatch):
+def test_app_starts_when_not_running(cfg, user, client, monkeypatch):
     sign_in(cfg, user, client)
-    monkeypatch.setattr(codespringapp, "running", lambda: None)
+    started = []
+    monkeypatch.setattr(codespringapp, "_found", lambda suite: None)
+    monkeypatch.setattr(
+        codespringapp, "_start", lambda cfg: started.append(1) or codespringapp.App(9, 23457, True)
+    )
     d = client.get("/api/app").json()["data"]
-    assert not d["running"] and d["link"] is None and d["command"] == "codespring app"
+    assert started and d["started_now"] and d["link"].startswith("http://localhost:23457/#ticket=")
+
+
+def test_outdated_shared_app_is_restarted(cfg, monkeypatch):
+    old = codespringapp.App(9, 23457, shared=True)
+    monkeypatch.setattr(codespringapp, "_found", lambda suite: (old, 0.0))
+    monkeypatch.setattr(codespringapp, "_code_changed_since", lambda suite, when: True)
+    monkeypatch.setattr(codespringapp, "_stop", lambda app, suite: True)
+    monkeypatch.setattr(codespringapp, "_start", lambda cfg: codespringapp.App(10, 23457, True))
+    assert codespringapp.ensure(cfg) == (codespringapp.App(10, 23457, True), True)
+    # The launcher's own App is never stopped or restarted.
+    mine = codespringapp.App(8, 23457, shared=False)
+    monkeypatch.setattr(codespringapp, "_found", lambda suite: (mine, 0.0))
+    assert codespringapp.ensure(cfg) == (mine, False)
+
+
+def test_app_start_failure_is_a_clear_error(cfg, user, client, monkeypatch):
+    sign_in(cfg, user, client)
+    monkeypatch.setattr(codespringapp, "_found", lambda suite: None)
+    r = client.get("/api/app")
+    assert r.status_code >= 400 and "CodeSpringApp" in r.json()["error"]["message"]
 
 
 def test_app_link_other_persons_run(cfg, user, client, monkeypatch):
@@ -348,21 +380,20 @@ def test_hub_open_targets(cfg, user, portal_up, monkeypatch):
     assert run.startswith("http://localhost:41999/runs/01AB-ppard?view=logs#ticket=")
 
 
-def test_hub_open_app_links_out(cfg, monkeypatch):
-    monkeypatch.setattr(svc, "ensure", lambda cfg, user: pytest.fail("the App never starts the portal"))
-    monkeypatch.setattr(runs, "status", lambda cfg, run_id, wait_seconds=0: {"state": "complete"})
-    monkeypatch.setattr(codespringapp, "running", lambda: None)
+def test_hub_open_app_gives_a_one_click_link(cfg, user, portal_up, monkeypatch):
+    monkeypatch.setattr(codespringapp, "ensure", lambda cfg: (codespringapp.App(1, 23456), False))
+    monkeypatch.setattr(connect, "app_port", lambda user: 23456)
     r = hub_open(target="app")
-    assert r["data"]["link"] is None and "`codespring app`" in r["say"]
-    r = hub_open(target="run", run_id="01AB-ppard")
-    assert not r["data"]["app_running"] and "ask me again" in r["say"]
-    monkeypatch.setattr(codespringapp, "running", lambda: codespringapp.App(1, 23456))
+    assert r["data"]["link"].startswith("http://localhost:23456/#ticket=") and r["data"]["one_time"]
+    assert _ticket_ok(r["data"]["link"]) and r["data"]["link"] in r["say"]
+    assert r["data"]["tunnel_command"] == f"ssh -N -L 23456:localhost:23456 {user}@bamdev1.cshl.edu"
     configs = codespringapp.home() / "project_configs" / "rna"
     configs.mkdir(parents=True)
     (configs / "ppard.py").write_text("# codespring_run = 01AB-ppard\n")
+    monkeypatch.setattr(svc, "ports_forwarded", lambda cfg, user, port: True)
     r = hub_open(target="run", run_id="01AB-ppard", view="results")
-    assert r["data"]["link"] == "http://localhost:23456/?project=rna%2Fppard&view=results"
-    assert r["data"]["link"] in r["say"] and not r["warnings"]
+    assert r["data"]["link"].startswith("http://localhost:23456/?project=rna%2Fppard&view=results#ticket=")
+    assert not r["data"]["needs_tunnel"] and not r["warnings"]
 
 
 def test_hub_open_link_signs_in_once(cfg, user, portal_up, client):

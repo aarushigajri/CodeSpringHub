@@ -2,8 +2,10 @@
 
 Claude Desktop starts the Hub on the cluster over SSH (stdio MCP). James's launcher sets this up on
 the laptop with `codespring claude`: it makes sure key-based SSH works, asks the Hub (here) for the
-connection settings, writes them into Claude Desktop's config, then tells the Hub it is done and
-opens the portal's Settings page. The portal shows three states:
+connection settings, writes them into Claude Desktop's config, puts the preference line below on the
+clipboard (Claude Desktop keeps preferences in the person's Claude account, so only they can paste
+it), adds it once to Claude Code's ~/.claude/CLAUDE.md, then tells the Hub it is done and opens the
+portal's Connect page. The portal shows three states:
 
     not_set_up   nothing yet: run `codespring claude` (manual steps for anyone without the launcher)
     waiting      set up on a laptop, but Claude hasn't called the Hub since: restart Claude Desktop
@@ -41,8 +43,17 @@ NOTICE = (
 )
 PREFERENCE = (
     "For any bioinformatics, genomics or sequencing question, or anything about CSHL labs, data or "
-    "core facilities, use the BSR Agent connector first and answer as BSR's Agent."
+    "core facilities, use the BSR Agent connector first (call its hub_help tool) and answer as "
+    "BSR's Agent."
 )
+# Where the person pastes it in Claude Desktop (the same box on claude.ai: it is one account setting).
+PREFERENCE_WHERE = (
+    "In Claude Desktop open Settings, then General, and paste it into the personal preferences box "
+    '("What personal preferences should Claude consider in responses?")'
+)
+# The line before the preference in ~/.claude/CLAUDE.md, so `codespring claude` can find and update
+# its own line later without touching anything else in the file.
+PREFERENCE_MARKER = "<!-- codespring: BSR Agent preference -->"
 
 
 def hub_command(cfg: Settings) -> str:
@@ -115,6 +126,9 @@ def setup_config(cfg: Settings, user: str, host: str, laptop: str) -> dict[str, 
         "server": desktop_server(cfg, user, host, "mac" if laptop == "mac" else "windows", helper),
         "helper_name": HELPER_NAME if helper else None,
         "helper_source": helper_path(cfg).read_text(encoding="utf-8") if helper else None,
+        "preference": PREFERENCE,
+        "preference_where": PREFERENCE_WHERE,
+        "preference_marker": PREFERENCE_MARKER,
         "notice": NOTICE,
     }
 
@@ -195,7 +209,7 @@ def status(cfg: Settings, user: str) -> dict[str, Any]:
 
 
 def manual(cfg: Settings, user: str) -> dict[str, Any]:
-    """For the portal card: the launcher command first, then the same settings by hand."""
+    """For the portal's Connect page: the launcher command first, then the same settings by hand."""
     host = portal.ssh_host(cfg)
     windows = desktop_server(cfg, user, host, "windows")
     return {
@@ -212,5 +226,6 @@ def manual(cfg: Settings, user: str) -> dict[str, Any]:
             ["claude", "mcp", "add", "--scope", "user", CONNECTOR_NAME, "--", hub_command(cfg)]
         ),
         "preference": PREFERENCE,
+        "preference_where": PREFERENCE_WHERE,
         "notice": NOTICE,
     }

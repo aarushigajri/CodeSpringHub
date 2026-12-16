@@ -55,8 +55,11 @@ export function Home({ me }: { me?: Me; reloadMe: () => void }) {
     <div className="home">
       <section className="canvas-wrap dots" aria-label="Your hub">
         <div className="canvas-head">
-          <h1 style={{ margin: 0 }}>Your hub</h1>
-          <span className="small muted">Select a node to see what's inside</span>
+          <span className="eyebrow">YOUR HUB</span>
+          <h1>{me?.user ? `Welcome back, ${me.user}` : "Welcome back"}</h1>
+          <p className="muted" style={{ margin: 0 }}>
+            Everything Claude can use for you, in one place. Pick a part to see what's inside.
+          </p>
         </div>
         <div className="canvas">
           <svg className="links" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">

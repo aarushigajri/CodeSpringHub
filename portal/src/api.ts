@@ -131,6 +131,7 @@ export type Claude = {
   claude_code_laptop: string;
   claude_code_cluster: string;
   preference: string;
+  preference_where: string;
   notice: string;
 };
 export type Event = {
@@ -185,7 +186,7 @@ export const api = {
   activity: () => call<{ events: Event[] }>("GET", "/api/activity"),
   connection: () => call<{ checks: Check[]; claude: Claude; checked: string }>("GET", "/api/connection"),
   app: (run_id?: string) =>
-    call<{ running: boolean; link: string | null; command: string; launcher: string }>("GET", `/api/app${q({ run_id })}`),
+    call<{ link: string; started_now: boolean; command: string; launcher: string }>("GET", `/api/app${q({ run_id })}`),
 };
 
 export type LogFile = {

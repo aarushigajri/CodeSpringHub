@@ -32,6 +32,7 @@ DEFAULTS: dict[str, Any] = {
         "var_dir": "var",
         "knowledge_dir": "knowledge",
         "csp_bin": "/grid/bsr/data/data/bsr_readable_data/pipelines/current/bin/csp",
+        "codespringapp_dir": "/grid/bsr/data/data/bsr_readable_data/CodeSpringSuite/CodeSpringApp",
         "secrets_file": "",
     },
     "user_space": {"visible_dir": "~/CodeSpring", "hidden_dir": "~/.codespring"},
@@ -81,6 +82,7 @@ class Settings:
     portal_ssh_host: str = ""
     portal_public_url: str = ""
     data_roots: tuple[Path, ...] = ()
+    codespringapp_dir: Path = Path("/grid/bsr/data/data/bsr_readable_data/CodeSpringSuite/CodeSpringApp")
     flags: Mapping[str, bool] = field(default_factory=dict)
 
     def tool_enabled(self, name: str) -> bool:
@@ -174,6 +176,12 @@ def load_settings(
             loaded = yaml.safe_load(path.read_text()) or {}
         except yaml.YAMLError as e:
             raise ConfigError(f"{path}: not valid YAML ({e})") from e
+        except OSError as e:
+            # Every CSHL account runs the Hub, so the settings file must be readable by all (no secrets
+            # live in it; they go in paths.secrets_file).
+            raise ConfigError(
+                f"{path}: can't be read by this account ({e.strerror}); it must be readable by all"
+            ) from e
         if not isinstance(loaded, dict):
             raise ConfigError(f"{path}: must be a mapping of settings")
         _merge(data, loaded, str(path))
@@ -222,6 +230,7 @@ def load_settings(
         portal_ssh_host=str(portal["ssh_host"] or data["login_node"]),
         portal_public_url=str(portal["public_url"]).rstrip("/"),
         data_roots=tuple(Path(r.strip()).expanduser() for r in roots),
+        codespringapp_dir=_path(root, paths["codespringapp_dir"]),
         flags=dict(flags),
     )
 

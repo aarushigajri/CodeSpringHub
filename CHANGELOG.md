@@ -65,6 +65,21 @@ All notable changes, newest first. Versions follow semantic versioning (decision
   the reconnect helper, laptop/connect.py, carried over from v1), then claude_done records the setup
   and opens Settings. The portal's Connect Claude card (Settings, and the Home map's Connection node)
   shows not set up, waiting or connected, with manual and Claude Code settings. open_portal takes a page.
+- Connect page (/connect) replaces the Settings card: status, the five steps, what changes on the
+  laptop, other ways (by hand, Claude Code), privacy. claude_done now opens it. claude_config also
+  returns the preference line, where to paste it and a marker; the launcher copies the line to the
+  clipboard and adds it once to Claude Code's ~/.claude/CLAUDE.md. hub_open can link connect and about.
+- Portal look from the approved front-page mockup: bundled fonts (Inter, Space Grotesk, JetBrains
+  Mono; no web requests), the tagline in the top bar, hairlines instead of boxed cards, calmer node
+  map, Connect and About Hub at the foot of the menu, and an About Hub page (/about).
+- Open to everyone at CSHL, not only BSR's group: shared log and records folders are drop boxes
+  (3773: add your own, list nothing), files stay 0640, config.yaml is 644. The Hub never writes into a
+  log file or records folder that isn't the account's own, never follows a link there, and with
+  unreadable settings still answers Claude with a hub_help that says to contact BSR.
+- CodeSpringApp opens with one click again (as in v1): the Hub starts the person's App from the shared
+  install if none is running and links in with a one-time ticket; the launcher's `codespring hub`
+  tunnel carries the App's port too.
+- New npm packages: @fontsource-variable/inter, @fontsource/space-grotesk, @fontsource/jetbrains-mono.
 - Log clean-up (G5) is admin-only: `codespringhub --log-maintenance` makes the coming week's log
   day folders (so the admin owns them) and deletes expired app and audit logs, listing any it may
   not delete. People never delete logs through the Hub.

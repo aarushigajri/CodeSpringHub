@@ -56,7 +56,7 @@ export function Settings({ me }: { me?: Me }) {
         </section>
       </div>
       <section className="card" id="connect-claude" style={{ marginTop: 20 }}>
-        <h2>Connect Claude</h2>
+        <h2>Claude</h2>
         {r.data ? <ConnectClaude claude={r.data.claude} /> : <Status of={r} />}
       </section>
       <section className="card" style={{ marginTop: 20 }}>

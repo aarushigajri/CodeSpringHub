@@ -1,9 +1,11 @@
-// The shell: sign-in with the one-time link, the top bar (Hub | App, search, details, theme, you),
-// the left menu, and the page for the current path.
+// The shell: sign-in with the one-time link, the top bar (brand and tagline, Hub | App, search, details,
+// theme, you), the left menu, and the page for the current path.
 
 import { useEffect, useRef, useState } from "react";
 import { api, type Hit, type Me } from "./api";
+import { About } from "./pages/About";
 import { Activity } from "./pages/Activity";
+import { Connect } from "./pages/Connect";
 import { Data } from "./pages/Data";
 import { Home } from "./pages/Home";
 import { Knowledge } from "./pages/Knowledge";
@@ -11,7 +13,7 @@ import { MySpace } from "./pages/MySpace";
 import { Pipelines } from "./pages/Pipelines";
 import { RunPage, Runs } from "./pages/Runs";
 import { Settings } from "./pages/Settings";
-import { Icon, Link, Logo, PrefsContext, navigate, useAppOpener, useLoad, useLocation } from "./ui";
+import { Icon, Link, Logo, PrefsContext, TAGLINE, navigate, useAppOpener, useLoad, useLocation } from "./ui";
 
 type Phase = "starting" | "in" | "out";
 
@@ -84,7 +86,13 @@ const HUB_MENU = [
   { to: "/pipelines", label: "Pipelines", icon: "pipes" },
   { to: "/knowledge", label: "Knowledge", icon: "book" },
   { to: "/activity", label: "Activity", icon: "clock" },
+] as const;
+
+// Kept at the foot of the menu: set-up and the about page.
+const FOOT_MENU = [
+  { to: "/connect", label: "Connect", icon: "plug" },
   { to: "/settings", label: "Settings", icon: "gear" },
+  { to: "/about", label: "About Hub", icon: "info" },
 ] as const;
 
 function Shell(props: { light: boolean; setLight: (v: boolean) => void; details: boolean; setDetails: (v: boolean) => void }) {
@@ -118,6 +126,8 @@ function Shell(props: { light: boolean; setLight: (v: boolean) => void; details:
   else if (path === "/knowledge") page = <Knowledge initial={params.get("id")} />;
   else if (path === "/activity") page = <Activity />;
   else if (path === "/settings") page = <Settings me={me.data} />;
+  else if (path === "/connect") page = <Connect reloadMe={me.reload} />;
+  else if (path === "/about") page = <About me={me.data} />;
   else page = <NotFoundPage />;
 
   return (
@@ -129,6 +139,9 @@ function Shell(props: { light: boolean; setLight: (v: boolean) => void; details:
         <Link to="/" className="brand">
           <Logo /> CodeSpring
         </Link>
+        <p className="tagline" style={{ margin: 0 }}>
+          {TAGLINE[0]} <em>{TAGLINE[1]}</em>
+        </p>
         <nav className="switch" aria-label="Workspace">
           <Link to="/" current>
             Hub
@@ -170,6 +183,21 @@ function Shell(props: { light: boolean; setLight: (v: boolean) => void; details:
               <Icon name={m.icon} />
               {m.label}
               {countFor[m.to] !== undefined ? <span className="count">{countFor[m.to]}</span> : null}
+            </Link>
+          ))}
+          <span className="rail-gap" aria-hidden="true" />
+          {FOOT_MENU.map((m) => (
+            <Link key={m.to} to={m.to} current={active(m.to)}>
+              <Icon name={m.icon} />
+              {m.label}
+              {m.to === "/connect" && me.data ? (
+                <span
+                  className={`status-dot ${me.data.claude === "connected" ? "ok" : ""}`}
+                  role="img"
+                  aria-label={me.data.claude === "connected" ? "Claude is connected" : "Claude isn't connected yet"}
+                  title={me.data.claude === "connected" ? "Claude is connected" : "Claude isn't connected yet"}
+                />
+              ) : null}
             </Link>
           ))}
         </nav>

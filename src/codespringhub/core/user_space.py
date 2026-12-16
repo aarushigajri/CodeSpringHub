@@ -13,7 +13,9 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import logging as hublog
 from .config import Settings
+from .errors import BackendError
 from .identity import home_dir
 
 __all__ = ["CONTEXT_TEMPLATE", "UserSpace", "ensure", "home_dir", "paths_for"]
@@ -74,6 +76,26 @@ def _mkdir(path: Path, mode: int, label: str, created: list[str]) -> None:
     created.append(label)
 
 
+def _bsr_space(settings: Settings, path: Path, created: list[str]) -> None:
+    """<var>/users/<user>: 2750, the person plus read for the admins' group (setgid); nobody else.
+    var/users is a drop box (anyone adds their own folder, nobody lists them), so a folder already
+    there must belong to this account: one made by someone else is never used."""
+    try:
+        if not path.is_dir():
+            hublog.shared_dir(path.parent, settings.var_dir)
+            _mkdir(path, 0o2750, "BSR space", created)
+    except PermissionError as e:
+        raise BackendError(
+            "CodeSpringHub can't keep records for your account yet: its shared folders aren't open to you.",
+            "Tell BSR (the Hub's var/ folders need opening to everyone).",
+        ) from e
+    if path.stat().st_uid != os.geteuid():
+        raise BackendError(
+            "CodeSpringHub's records folder for your account belongs to someone else, so it isn't used.",
+            "Tell BSR, so they can check and remove it.",
+        )
+
+
 def ensure(settings: Settings, user: str, home: str | None = None) -> UserSpace:
     """Create whatever is missing and report it in `.created` (labels, never full paths)."""
     space = paths_for(settings, user, home)
@@ -81,8 +103,7 @@ def ensure(settings: Settings, user: str, home: str | None = None) -> UserSpace:
     _mkdir(space.visible, 0o700, "~/CodeSpring", created)
     _mkdir(space.docs_dir, 0o700, "~/CodeSpring/docs", created)
     _mkdir(space.hidden, 0o700, "~/.codespring", created)
-    # 2750: the person, plus read for the admins' group that var/ hands down (setgid); nobody else.
-    _mkdir(space.bsr, 0o2750, "BSR space", created)
+    _bsr_space(settings, space.bsr, created)
     if not space.context_page.exists():
         fd = os.open(space.context_page, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:

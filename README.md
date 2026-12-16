@@ -46,9 +46,11 @@ out one-time links. To work on the pages, run a portal and `PORTAL_PORT=<its por
 
 Claude connects to the Hub over SSH (stdio). On a laptop, `codespring claude` (James's launcher) sets
 up key-based SSH once, adds **BSR Agent** to Claude Desktop (on a Mac through `laptop/connect.py`, which
-reconnects after sleep or a network change) and opens the portal's Settings page. The Connect Claude
-card there shows Not connected, Waiting for Claude or Connected, plus the same settings by hand and the
-Claude Code commands.
+reconnects after sleep or a network change), puts the preference line ("use the BSR Agent connector
+first") on the clipboard to paste into Claude Desktop's personal preferences, adds that line once to
+Claude Code's `~/.claude/CLAUDE.md` (marked, so a re-run updates it), and opens the portal's Connect
+page. That page shows Not connected, Waiting for Claude or Connected, the steps, the same settings by
+hand and the Claude Code commands.
 
 Logs are cleaned only by the admin's daily job, never by people (not even their own):
 
@@ -69,3 +71,21 @@ delete (in a folder someone else made) are listed and kept.
 
 Releases are read-only folders, like csp's; rolling back means switching `current` (decision I4).
 Only hosting changes between the cluster and the VM: set `host_mode` in `config/config.yaml`.
+
+### Permissions (every install)
+
+Everyone at CSHL runs the Hub under their own account, most of them outside the bioinformatics group,
+so an install must be open to them without exposing anyone's records:
+
+| Path | Mode | Why |
+| --- | --- | --- |
+| code, `.venv`, `knowledge/`, `portal/dist` | readable by all | the Hub runs as each person |
+| `config/config.yaml` | `644` | read at start-up by every account; no secrets in it (`paths.secrets_file` holds those) |
+| `var/` | `2771` | others may pass through, not list |
+| `var/logs/`, its stream and day folders, `var/users/` | `3773` | drop boxes: anyone adds their own file or folder, only the group lists, sticky so nobody removes others' |
+| log files, `var/users/<user>/` | `640`, `2750` | the person and BSR's group only |
+
+The Hub never writes into a log file or uses a records folder that isn't the account's own (someone
+could make one in a drop box first). If the settings can't be read, it still answers Claude, with one
+`hub_help` that says to contact BSR. Check an install with
+`find <install> \( -type f ! -perm -o=r -o -type d ! -perm -o=rx \) -not -path '*/var*'` (should print nothing).

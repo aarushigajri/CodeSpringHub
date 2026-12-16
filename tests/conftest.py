@@ -22,6 +22,8 @@ def isolated(tmp_path, monkeypatch):
         if name.startswith("CSH_") or name.startswith("CODESPRINGHUB_"):
             monkeypatch.delenv(name)
     monkeypatch.setenv("CODESPRINGHUB_HOME", str(install))
+    # Tests never start the real CodeSpringApp: its install is a folder that doesn't exist.
+    monkeypatch.setenv("CSH_PATHS__CODESPRINGAPP_DIR", str(tmp_path / "no-codespringapp"))
     monkeypatch.setattr(user_space, "home_dir", lambda: str(home))
     config.settings.cache_clear()
     registry._space_ready.clear()

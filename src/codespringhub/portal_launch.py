@@ -23,7 +23,7 @@ from .core.config import Settings, settings
 from .core.identity import current_user
 from .services import connect, portal
 
-PAGES = {"home": "/", "settings": "/settings"}
+PAGES = {"home": "/", "connect": "/connect", "settings": "/settings", "about": "/about"}
 
 
 def _me(user: str | None, what: str) -> str:
@@ -60,13 +60,13 @@ def claude_config(host: str, laptop: str, user: str | None = None) -> dict[str, 
 
 
 def claude_done(host: str, laptop: str, user: str | None = None) -> dict[str, Any]:
-    """Claude Desktop is set up on the laptop: remember it and open the portal's Settings page."""
+    """Claude Desktop is set up on the laptop: remember it and open the portal's Connect page."""
     cfg = settings()
     me = _me(user, "claude_done")
     user_space.ensure(cfg, me)
     connect.record_setup(cfg, me, host, laptop)
     _launcher_event(cfg, me, "claude_setup", {"laptop": laptop})
-    return open_portal(me, page="settings")
+    return open_portal(me, page="connect")
 
 
 def open_portal(user: str | None = None, page: str = "home") -> dict[str, Any]:

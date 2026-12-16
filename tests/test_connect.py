@@ -53,6 +53,9 @@ def test_windows_runs_ssh_directly(cfg, user):
     assert out["server"]["command"] == "ssh"
     assert out["helper_source"] is None
     assert f"{user}@bamdev2" in out["server"]["args"]
+    # The preference line the launcher copies and adds to Claude Code's CLAUDE.md under its marker.
+    assert "BSR Agent connector first" in out["preference"] and "\n" not in out["preference"]
+    assert out["preference_marker"].startswith("<!--") and "personal preferences" in out["preference_where"]
 
 
 @pytest.mark.parametrize(("host", "laptop"), [("bamdev1", "linux"), ("-oProxyCommand=x", "mac"), ("", "mac")])
@@ -85,9 +88,9 @@ def test_portal_calls_do_not_count_as_claude(cfg, user):
     assert connect.last_claude_call(cfg, user) is None
 
 
-def test_claude_done_records_and_opens_settings(cfg, user, portal_up, client):
+def test_claude_done_records_and_opens_connect(cfg, user, portal_up, client):
     out = claude_done("bamdev1", "windows")
-    assert re.fullmatch(r"http://localhost:41999/settings#ticket=[A-Za-z0-9_-]{20,}", out["link"])
+    assert re.fullmatch(r"http://localhost:41999/connect#ticket=[A-Za-z0-9_-]{20,}", out["link"])
     assert connect.setup_record(cfg, user)["laptop"] == "windows"
     actions = [e["attributes"].get("portal.action") for e in activity(cfg, user)]
     assert "claude_setup" in actions

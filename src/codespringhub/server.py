@@ -16,6 +16,8 @@ from mcp.server.mcpserver import MCPServer
 from . import __version__
 from .core import logging as hublog
 from .core.config import ConfigError, Settings, settings
+from .core.envelope import fail
+from .core.errors import BackendError
 from .tools import registry
 
 SIGNATURE = "— BSR's Agent · Bioinformatics Shared Resource, CSHL · CodeSpring"
@@ -50,6 +52,33 @@ def build_server() -> MCPServer:
     return server
 
 
+def setup_problem_server(problem: str) -> MCPServer:
+    """The Hub can't start for this account (e.g. its settings can't be read). Rather than vanish
+    (Claude Desktop would only say "disconnected"), answer with one tool that says so plainly."""
+    server = MCPServer(
+        name="CodeSpringHub",
+        title="BSR's Agent (CodeSpring)",
+        instructions=(
+            "CodeSpringHub isn't set up for this account yet, so none of its tools work. Call hub_help and "
+            "tell the person, in plain words, to contact BSR. Don't guess at what the Hub would have said."
+        ),
+        version=__version__,
+    )
+
+    def hub_help() -> dict[str, object]:
+        return fail(
+            BackendError(
+                "CodeSpringHub isn't set up for your account yet.",
+                f"Tell BSR, and pass on this detail: {problem}",
+            )
+        )
+
+    server.tool(name="hub_help", description="Explains why CodeSpringHub isn't working for this account.")(
+        hub_help
+    )
+    return server
+
+
 def import_tools() -> None:
     from . import tools  # noqa: F401 - importing registers every tool
 
@@ -81,7 +110,10 @@ def main(argv: list[str] | None = None) -> None:
         cfg = settings()
     except ConfigError as e:
         print(f"codespringhub: settings problem: {e}", file=sys.stderr)
-        raise SystemExit(2) from e
+        if args.list_tools or args.log_maintenance or args.http:
+            raise SystemExit(2) from e
+        setup_problem_server(str(e)).run()
+        return
     if args.log_maintenance:
         log_maintenance(cfg)
         return
