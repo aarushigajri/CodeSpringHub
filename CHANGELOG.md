@@ -11,7 +11,7 @@ All notable changes, newest first. Versions follow semantic versioning (decision
 - tools/: the @hub_tool wrapper and hub_help.
 - Public knowledge tools (E2): kb_search (SQLite full-text over page sections, rebuilt in memory when
   a page changes), kb_read (by section or page by page), kb_cores (close-match core names, starter
-  note), kb_public_data (BSR references from csp; interim until csp has a references command).
+  note), kb_public_data (BSR references from `csp references`, csp v1.5.0 and later).
 - Personal knowledge tools (E3): my_search and my_read over ~/CodeSpring (context page plus
   Markdown, text, PDF and Word documents; PDF/Word text cached per person), my_save (new notes or
   context-page edits, preview first, saved only after yes; earlier context kept in .history).
@@ -60,6 +60,11 @@ All notable changes, newest first. Versions follow semantic versioning (decision
 - core/plans: plan-then-yes store for anything that changes things (D6); plans expire after 2 hours
   and are refused if the target changed since the preview.
 - New packages: pypdf, python-docx.
+- Connect Claude: `codespring claude` in James's launcher gets Claude Desktop's settings from
+  portal_launch.claude_config (SSH with the portal and CodeSpringApp ports forwarded; on a Mac through
+  the reconnect helper, laptop/connect.py, carried over from v1), then claude_done records the setup
+  and opens Settings. The portal's Connect Claude card (Settings, and the Home map's Connection node)
+  shows not set up, waiting or connected, with manual and Claude Code settings. open_portal takes a page.
 - Log clean-up (G5) is admin-only: `codespringhub --log-maintenance` makes the coming week's log
   day folders (so the admin owns them) and deletes expired app and audit logs, listing any it may
   not delete. People never delete logs through the Hub.

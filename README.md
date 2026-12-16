@@ -16,7 +16,8 @@ src/codespringhub/
   services/    the real work, shared by the tools and the portal
   tools/       what Claude sees: one module per category (hub_, kb_, my_, data_, run_, infer_)
   portal/      the portal's web server: sign-in, JSON API, the built pages (CodeSpringApp is linked, not served)
-  portal_launch.py  open_portal(): the call `codespring hub` (James's launcher) makes
+  portal_launch.py  the launcher's calls: open_portal() for `codespring hub`; claude_config() and
+                    claude_done() for `codespring claude`
   server.py    the MCP server (stdio)
 portal/                      the portal's pages (React, TypeScript, Vite); built into portal/dist
 config/config.example.yaml   copy to config/config.yaml in each install
@@ -42,6 +43,12 @@ scripts/build-portal.sh     # the portal's pages (needs Node 20+; loads nodejs/2
 The portal runs per person on the login node (127.0.0.1 only), started by `hub_open`, which hands
 out one-time links. To work on the pages, run a portal and `PORTAL_PORT=<its port> npm run dev` in
 `portal/`.
+
+Claude connects to the Hub over SSH (stdio). On a laptop, `codespring claude` (James's launcher) sets
+up key-based SSH once, adds **BSR Agent** to Claude Desktop (on a Mac through `laptop/connect.py`, which
+reconnects after sleep or a network change) and opens the portal's Settings page. The Connect Claude
+card there shows Not connected, Waiting for Claude or Connected, plus the same settings by hand and the
+Claude Code commands.
 
 Logs are cleaned only by the admin's daily job, never by people (not even their own):
 

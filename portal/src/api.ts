@@ -66,6 +66,7 @@ export type Me = {
   environment: string;
   counts: { datasets: number; datasets_incomplete: number; documents: number; runs: number };
   context_empty: boolean;
+  claude: "connected" | "waiting" | "not_set_up";
   tools: string[];
 };
 
@@ -116,6 +117,22 @@ export type RunStatus = {
 export type Doc = { id: string; name: string; type: string; size: number; updated: string };
 export type Folder = { name: string; path: string };
 export type Check = { name: string; ok: boolean; detail: string };
+export type Claude = {
+  state: "connected" | "waiting" | "not_set_up";
+  last_used: string | null;
+  last_used_ago: string | null;
+  set_up: string | null;
+  set_up_ago: string | null;
+  laptop: "mac" | "windows" | null;
+  connector: string;
+  launcher_command: string;
+  host: string;
+  desktop_json: string;
+  claude_code_laptop: string;
+  claude_code_cluster: string;
+  preference: string;
+  notice: string;
+};
 export type Event = {
   time: string;
   what: string;
@@ -166,7 +183,7 @@ export const api = {
   pipelines: () => call<{ pipelines: Pipeline[] }>("GET", "/api/pipelines"),
 
   activity: () => call<{ events: Event[] }>("GET", "/api/activity"),
-  connection: () => call<{ checks: Check[]; checked: string }>("GET", "/api/connection"),
+  connection: () => call<{ checks: Check[]; claude: Claude; checked: string }>("GET", "/api/connection"),
   app: (run_id?: string) =>
     call<{ running: boolean; link: string | null; command: string; launcher: string }>("GET", `/api/app${q({ run_id })}`),
 };

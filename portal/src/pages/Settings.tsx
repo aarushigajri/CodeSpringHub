@@ -1,6 +1,7 @@
 // Settings: who you are on the Hub, connection checks, and where your things live.
 
 import { api, type Me } from "../api";
+import { ConnectClaude } from "../connect";
 import { Status, useLoad, when } from "../ui";
 
 export function Settings({ me }: { me?: Me }) {
@@ -54,6 +55,10 @@ export function Settings({ me }: { me?: Me }) {
           {r.data ? <p className="small muted">Checked {when(r.data.checked)}</p> : null}
         </section>
       </div>
+      <section className="card" id="connect-claude" style={{ marginTop: 20 }}>
+        <h2>Connect Claude</h2>
+        {r.data ? <ConnectClaude claude={r.data.claude} /> : <Status of={r} />}
+      </section>
       <section className="card" style={{ marginTop: 20 }}>
         <h2>Privacy</h2>
         <p className="muted" style={{ margin: 0 }}>

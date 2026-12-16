@@ -3,6 +3,7 @@
 
 import { useRef, useState } from "react";
 import { api, type Me } from "../api";
+import { ConnectClaude } from "../connect";
 import { AskClaude, Status, navigate, useAppOpener, useLoad, usePrefs } from "../ui";
 
 type NodeId = "datasets" | "runs" | "documents" | "pipelines" | "knowledge" | "connection";
@@ -19,7 +20,7 @@ const PLACES: Record<NodeId, [number, number]> = {
 const ORDER: NodeId[] = ["datasets", "runs", "documents", "pipelines", "knowledge", "connection"];
 
 export function Home({ me }: { me?: Me; reloadMe: () => void }) {
-  const [sel, setSel] = useState<NodeId>(me?.context_empty ? "documents" : "datasets");
+  const [sel, setSel] = useState<NodeId>(me && me.claude !== "connected" ? "connection" : me?.context_empty ? "documents" : "datasets");
   const panel = useRef<HTMLElement>(null);
   const pick = (id: NodeId) => {
     setSel(id);
@@ -41,12 +42,13 @@ export function Home({ me }: { me?: Me; reloadMe: () => void }) {
     documents: me?.context_empty ? "Context page empty" : c ? `${c.documents} in your space` : "…",
     pipelines: "BSR-tested",
     knowledge: "BSR and core guides",
-    connection: "Claude and the cluster",
+    connection: me?.claude === "connected" ? "Claude connected" : me?.claude === "waiting" ? "Waiting for Claude" : "Connect Claude",
   };
   const tone: Partial<Record<NodeId, string>> = {
     datasets: c?.datasets_incomplete ? "warn" : c?.datasets ? "ok" : "",
     documents: me?.context_empty ? "warn" : "ok",
     runs: c?.runs ? "ok" : "",
+    connection: me?.claude === "connected" ? "ok" : me ? "warn" : "",
   };
 
   return (
@@ -282,6 +284,7 @@ function ConnectionPanel() {
       blurb="How your Claude reaches CodeSpring, and what it can use on the cluster."
       loading={<Status of={r} />}
       items={r.data?.checks.map((c) => ({ t: c.name, m: `${c.ok ? "Ready" : "Needs attention"} · ${c.detail}` }))}
+      extra={r.data ? <div className="item" style={{ cursor: "default" }}><ConnectClaude claude={r.data.claude} /></div> : null}
       action={r.loading ? "Checking…" : "Check now"}
       onAction={r.reload}
       ask="Check my CodeSpring setup."

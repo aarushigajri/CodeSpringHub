@@ -35,7 +35,7 @@ from ..core import logging as hublog
 from ..core import user_space
 from ..core.config import Settings
 from ..core.errors import Forbidden, HubError, InvalidInput, NotFound
-from ..services import codespringapp, data, personal, runs
+from ..services import codespringapp, connect, data, personal, runs
 from ..services import portal as svc
 from ..tools import registry
 
@@ -215,6 +215,7 @@ def create_app(cfg: Settings, user: str, *, dist: Path | None = None) -> FastAPI
                     "runs": len(runs.records(cfg, user)),
                 },
                 "context_empty": context_empty,
+                "claude": connect.status(cfg, user)["state"],
                 "tools": [t.name for t in registry.enabled_tools(cfg)],
             }
         )
@@ -500,14 +501,17 @@ def create_app(cfg: Settings, user: str, *, dist: Path | None = None) -> FastAPI
     def connection(request: Request) -> JSONResponse:
         need_session(request)
         checks: list[dict[str, Any]] = [{"name": "Cluster account", "ok": True, "detail": user}]
-        last = _last_claude_call(cfg, user)
+        claude = connect.status(cfg, user)
+        last = claude["last_used"]
         checks.append(
             {
                 "name": "Claude",
-                "ok": last is not None,
-                "detail": f"last used {last}"
-                if last
-                else "Claude hasn't used the Hub from this account yet.",
+                "ok": claude["state"] == "connected",
+                "detail": {
+                    "connected": f"last used {_ago(last)}" if last else "connected",
+                    "waiting": "set up on your laptop; restart Claude Desktop and ask it something",
+                    "not_set_up": f"not connected yet; run `{connect.LAUNCH_CLAUDE}` on your laptop",
+                }[claude["state"]],
             }
         )
         try:
@@ -532,7 +536,15 @@ def create_app(cfg: Settings, user: str, *, dist: Path | None = None) -> FastAPI
                 else f"not running; open it with `{codespringapp.LAUNCH_APP}`",
             }
         )
-        return ok({"checks": checks, "checked": hublog.iso(hublog.utc_now())})
+        claude["last_used_ago"] = _ago(last) if last else None
+        claude["set_up_ago"] = _ago(claude["set_up"]) if claude["set_up"] else None
+        return ok(
+            {
+                "checks": checks,
+                "claude": {**claude, **connect.manual(cfg, user)},
+                "checked": hublog.iso(hublog.utc_now()),
+            }
+        )
 
     # ---- CodeSpringApp (link out only) -------------------------------------------------------
 
@@ -588,28 +600,6 @@ def create_app(cfg: Settings, user: str, *, dist: Path | None = None) -> FastAPI
         return HTMLResponse(NOT_BUILT)
 
     return app
-
-
-def _last_claude_call(cfg: Settings, user: str) -> str | None:
-    """When Claude last used the Hub from this account (newest activity record not from the portal)."""
-    path = hublog.stream_path(cfg, "activity", user, hublog.utc_now())
-    try:
-        with path.open("rb") as fh:
-            fh.seek(0, os.SEEK_END)
-            fh.seek(max(0, fh.tell() - 256_000))
-            lines = fh.read().decode(errors="replace").splitlines()
-    except OSError:
-        return None
-    for line in reversed(lines):
-        try:
-            rec = json.loads(line)
-        except ValueError:
-            continue
-        a = rec.get("attributes", {})
-        if a.get("event.name") == "tool.call" and a.get("hub.channel", "claude") == "claude":
-            ts = rec.get("timestamp")
-            return _ago(ts) if isinstance(ts, str) else None
-    return None
 
 
 def _ago(ts: str, now: float | None = None) -> str:

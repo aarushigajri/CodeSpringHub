@@ -1,0 +1,216 @@
+"""Connecting a person's Claude to the Hub (`codespring claude`, and the portal's Connect Claude card).
+
+Claude Desktop starts the Hub on the cluster over SSH (stdio MCP). James's launcher sets this up on
+the laptop with `codespring claude`: it makes sure key-based SSH works, asks the Hub (here) for the
+connection settings, writes them into Claude Desktop's config, then tells the Hub it is done and
+opens the portal's Settings page. The portal shows three states:
+
+    not_set_up   nothing yet: run `codespring claude` (manual steps for anyone without the launcher)
+    waiting      set up on a laptop, but Claude hasn't called the Hub since: restart Claude Desktop
+    connected    Claude has used the Hub (when, from the person's own activity log)
+
+The SSH login also forwards the person's portal and CodeSpringApp ports to the laptop (127.0.0.1
+only) while Claude Desktop is open, so hub_open's links open directly.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import pwd
+import shlex
+from pathlib import Path
+from typing import Any, Literal
+
+from ..core import logging as hublog
+from ..core import user_space
+from ..core.config import Settings
+from ..core.errors import InvalidInput
+from . import portal
+
+CONNECTOR_NAME = "BSR Agent"  # what Claude Desktop calls it; the same name as v1, so v2 replaces it
+OLD_CONNECTOR_NAMES = ("codespringhub", "CodeSpringHub")  # removed by setup so nobody has two
+LAUNCH_CLAUDE = "codespring claude"
+HELPER_NAME = "claude-connect.py"  # on the laptop, in ~/.codespring/ (the launcher's folder)
+Laptop = Literal["mac", "windows"]
+LAPTOPS: tuple[str, ...] = ("mac", "windows")
+NOTICE = (
+    "Connecting means your CodeSpringHub usage (which tools Claude uses, when, and their inputs; "
+    "not your conversation) is shared with BSR."
+)
+PREFERENCE = (
+    "For any bioinformatics, genomics or sequencing question, or anything about CSHL labs, data or "
+    "core facilities, use the BSR Agent connector first and answer as BSR's Agent."
+)
+
+
+def hub_command(cfg: Settings) -> str:
+    return str(cfg.install_root / ".venv" / "bin" / "codespringhub")
+
+
+def helper_path(cfg: Settings) -> Path:
+    return cfg.install_root / "laptop" / "connect.py"
+
+
+def app_port(user: str) -> int:
+    """The first port CodeSpringApp tries for this person (run_codespringweb.sh: 20000 + uid % 20000)."""
+    return 20000 + pwd.getpwnam(user).pw_uid % 20000
+
+
+def ssh_args(cfg: Settings, user: str, host: str) -> list[str]:
+    """ssh's arguments for Claude Desktop. BatchMode: never wait for a password nobody can type
+    inside Claude Desktop. accept-new: trust the cluster's host key on first use only; ssh still
+    refuses if it ever changes. -L: the portal and CodeSpringApp ports ride along on 127.0.0.1;
+    a port already busy on the laptop is skipped, never fatal."""
+    port, app = portal.own_port(cfg, user), app_port(user)
+    return [
+        "-T",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        "-o",
+        "ConnectTimeout=15",
+        "-o",
+        "ServerAliveInterval=30",
+        "-o",
+        "ExitOnForwardFailure=no",
+        "-L",
+        f"127.0.0.1:{port}:localhost:{port}",
+        "-L",
+        f"127.0.0.1:{app}:localhost:{app}",
+        f"{user}@{host}",
+        hub_command(cfg),
+    ]
+
+
+def _check_host(host: str) -> str:
+    host = host.strip()
+    if not host or not all(c.isalnum() or c in ".-" for c in host) or host.startswith("-"):
+        raise InvalidInput("host must be a cluster login node name, e.g. bamdev1.")
+    return host
+
+
+def desktop_server(
+    cfg: Settings, user: str, host: str, laptop: Laptop, helper: str | None = None
+) -> dict[str, Any]:
+    """Claude Desktop's mcpServers entry. On a Mac it runs through the reconnect helper (python3 is
+    there), which restarts ssh after sleep or a network change; on Windows, ssh directly."""
+    args = ssh_args(cfg, user, _check_host(host))
+    if laptop == "mac" and helper:
+        return {"command": "/usr/bin/python3", "args": [helper, "--", "ssh", *args]}
+    return {"command": "ssh", "args": args}
+
+
+def setup_config(cfg: Settings, user: str, host: str, laptop: str) -> dict[str, Any]:
+    """What `codespring claude` writes on the laptop. The helper's text comes along so the launcher
+    needs no second copy (it saves it as ~/.codespring/claude-connect.py on a Mac)."""
+    if laptop not in LAPTOPS:
+        raise InvalidInput(f"laptop must be one of {', '.join(LAPTOPS)}.")
+    helper = f"~/.codespring/{HELPER_NAME}" if laptop == "mac" else None
+    return {
+        "connector": CONNECTOR_NAME,
+        "remove": list(OLD_CONNECTOR_NAMES),
+        "server": desktop_server(cfg, user, host, "mac" if laptop == "mac" else "windows", helper),
+        "helper_name": HELPER_NAME if helper else None,
+        "helper_source": helper_path(cfg).read_text(encoding="utf-8") if helper else None,
+        "notice": NOTICE,
+    }
+
+
+def _record_path(cfg: Settings, user: str) -> Path:
+    return user_space.paths_for(cfg, user).bsr / "claude.json"
+
+
+def record_setup(cfg: Settings, user: str, host: str, laptop: str) -> dict[str, Any]:
+    """`codespring claude` finished on a laptop: remember when, for the portal's waiting state."""
+    if laptop not in LAPTOPS:
+        raise InvalidInput(f"laptop must be one of {', '.join(LAPTOPS)}.")
+    rec = {"set_up": hublog.iso(hublog.utc_now()), "laptop": laptop, "host": _check_host(host)}
+    path = _record_path(cfg, user)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(rec) + "\n", encoding="utf-8")
+    tmp.replace(path)
+    return rec
+
+
+def setup_record(cfg: Settings, user: str) -> dict[str, Any] | None:
+    try:
+        rec = json.loads(_record_path(cfg, user).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return rec if isinstance(rec, dict) and isinstance(rec.get("set_up"), str) else None
+
+
+def last_claude_call(cfg: Settings, user: str) -> str | None:
+    """Timestamp of the newest tool call Claude made from this account (the person's activity log;
+    portal and launcher calls don't count)."""
+    path = hublog.stream_path(cfg, "activity", user, hublog.utc_now())
+    try:
+        with path.open("rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, fh.tell() - 256_000))
+            lines = fh.read().decode(errors="replace").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        a = rec.get("attributes", {})
+        if a.get("event.name") == "tool.call" and a.get("hub.channel", "claude") == "claude":
+            ts = rec.get("timestamp")
+            return ts if isinstance(ts, str) else None
+    return None
+
+
+def _when(ts: str) -> dt.datetime | None:
+    try:
+        return dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def status(cfg: Settings, user: str) -> dict[str, Any]:
+    """not_set_up, waiting (set up after Claude's last call, or never called), or connected."""
+    setup = setup_record(cfg, user)
+    last = last_claude_call(cfg, user)
+    set_up_at = _when(setup["set_up"]) if setup else None
+    last_at = _when(last) if last else None
+    if last_at and (set_up_at is None or last_at >= set_up_at):
+        state = "connected"
+    elif setup:
+        state = "waiting"
+    else:
+        state = "not_set_up"
+    return {
+        "state": state,
+        "last_used": last,
+        "set_up": setup["set_up"] if setup else None,
+        "laptop": setup.get("laptop") if setup else None,
+    }
+
+
+def manual(cfg: Settings, user: str) -> dict[str, Any]:
+    """For the portal card: the launcher command first, then the same settings by hand."""
+    host = portal.ssh_host(cfg)
+    windows = desktop_server(cfg, user, host, "windows")
+    return {
+        "connector": CONNECTOR_NAME,
+        "launcher_command": LAUNCH_CLAUDE,
+        "host": host,
+        # Claude Desktop without the launcher: the plain ssh entry (needs key-based SSH already).
+        "desktop_json": json.dumps({"mcpServers": {CONNECTOR_NAME: windows}}, indent=2),
+        # Claude Code on a laptop, and Claude Code on the cluster itself (no SSH needed).
+        "claude_code_laptop": shlex.join(
+            ["claude", "mcp", "add", "--scope", "user", CONNECTOR_NAME, "--", "ssh", *windows["args"]]
+        ),
+        "claude_code_cluster": shlex.join(
+            ["claude", "mcp", "add", "--scope", "user", CONNECTOR_NAME, "--", hub_command(cfg)]
+        ),
+        "preference": PREFERENCE,
+        "notice": NOTICE,
+    }
