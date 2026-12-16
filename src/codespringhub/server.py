@@ -14,7 +14,8 @@ import sys
 from mcp.server.mcpserver import MCPServer
 
 from . import __version__
-from .core.config import ConfigError, settings
+from .core import logging as hublog
+from .core.config import ConfigError, Settings, settings
 from .tools import registry
 
 SIGNATURE = "— BSR's Agent · Bioinformatics Shared Resource, CSHL · CodeSpring"
@@ -53,18 +54,37 @@ def import_tools() -> None:
     from . import tools  # noqa: F401 - importing registers every tool
 
 
+def log_maintenance(cfg: Settings) -> None:
+    """The admin's daily job (G5). Only the admin runs it; people never delete logs."""
+    made = hublog.prepare_days(cfg)
+    pruned = hublog.prune(cfg)
+    print(f"log folders made: {len(made)}")
+    print(f"expired files and folders removed: {len(pruned.removed)}")
+    print(f"expired files kept (not the admin's to delete): {len(pruned.kept)}")
+    for path in pruned.kept:
+        print(f"  kept: {path.relative_to(cfg.var_dir)}")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="CodeSpringHub v2 MCP server")
     parser.add_argument(
         "--http", action="store_true", help="Streamable HTTP (not available until sign-in exists)"
     )
     parser.add_argument("--list-tools", action="store_true", help="print the enabled tools and exit")
+    parser.add_argument(
+        "--log-maintenance",
+        action="store_true",
+        help="admin's daily job: make the coming days' log folders, delete expired logs, and exit",
+    )
     args = parser.parse_args(argv)
     try:
-        settings()
+        cfg = settings()
     except ConfigError as e:
         print(f"codespringhub: settings problem: {e}", file=sys.stderr)
         raise SystemExit(2) from e
+    if args.log_maintenance:
+        log_maintenance(cfg)
+        return
     if args.http:
         print("codespringhub: HTTP transport is off until sign-in exists (decision C2).", file=sys.stderr)
         raise SystemExit(2)

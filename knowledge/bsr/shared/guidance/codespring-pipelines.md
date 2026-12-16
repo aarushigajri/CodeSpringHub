@@ -20,7 +20,7 @@ Results go to the person's own CodeSpringApp results folder (`~/csl_results/<pro
 
 | Data | BSR pipeline | Start it from |
 |---|---|---|
-| Bulk RNA-seq (FASTQ) | CodeSpringLab RNA-seq | **Claude** (plan_analysis) or CodeSpringApp |
+| Bulk RNA-seq (FASTQ) | CodeSpringLab RNA-seq | **Claude** (run_plan) or CodeSpringApp |
 | Bulk ATAC-seq | CodeSpringLab ATAC (Bowtie2, MACS2, DiffBind) | CodeSpringApp |
 | Bulk ChIP-seq | CodeSpringLab ChIP (Bowtie2, MACS2 with matched input, HOMER) | CodeSpringApp |
 | CUT&RUN | nf-core/cutandrun 3.2.2 run by CodeSpringApp (paired-end), or native SEACR/MACS2 | CodeSpringApp |
@@ -57,7 +57,7 @@ says to continue).
 
 Before a project starts, tell the researcher how much space is free where results go
 (`~/csl_results/`) and how much the pipeline is expected to write, as a range. From Claude,
-`check_storage` gives both for a registered dataset, and `plan_analysis` repeats them in the plan.
+`run_plan` gives both for a registered dataset, in the plan it shows before anything starts.
 Raw FASTQs are read in place, never copied.
 
 **Bulk RNA-seq (BSR standard pipeline)**: about **5.6x-9.1x the gzipped FASTQ size, typically 7x**,
@@ -83,7 +83,7 @@ trimming off, take away the Cutadapt share. Example: 50 GB of FASTQs -> ~282-458
 - Single-cell RNA-seq (Cell Ranger): TODO: measure (the BAM alone is often 1-2x the FASTQs).
 - Whole-genome variants (sarek): TODO: measure (CRAMs and the nf-core work folder are large).
 
-When in doubt, or for very large projects, ask BSR (request_bsr_review).
+When in doubt, or for very large projects, ask BSR (hub_help lists the BSR contacts).
 
 ## Starting a run from Claude (BSR's Agent)
 

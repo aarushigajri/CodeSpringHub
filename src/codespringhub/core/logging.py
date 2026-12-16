@@ -22,6 +22,7 @@ import re
 import shutil
 import sys
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -153,11 +154,36 @@ def write(settings: Settings, stream: Stream, user: str, rec: Mapping[str, Any])
         return False
 
 
-def prune(settings: Settings, today: dt.date | None = None) -> list[Path]:
-    """Delete app and audit day-folders past their retention (G5). Run by the admins' daily job."""
+LOG_STREAMS = ("app", "audit")
+DAYS_AHEAD = 7  # the daily job makes this many days' folders ahead, so the admin owns them
+
+
+@dataclass
+class Pruned:
+    removed: list[Path] = field(default_factory=list)  # expired files and emptied day folders
+    kept: list[Path] = field(default_factory=list)  # expired files the admin may not delete
+
+
+def prepare_days(settings: Settings, today: dt.date | None = None, ahead: int = DAYS_AHEAD) -> list[Path]:
+    """Make the app and audit day folders for today and the next days (G5). Run by the admin's
+    daily job, so the admin owns every day folder: in a sticky folder its owner may delete anyone's
+    file, which is what lets prune() remove everyone's expired logs. People never delete logs,
+    not even their own, through the Hub."""
     today = today or utc_now().date()
-    removed: list[Path] = []
-    for stream, days in (("app", settings.app_retention_days), ("audit", settings.audit_retention_days)):
+    made: list[Path] = []
+    for stream in LOG_STREAMS:
+        for n in range(ahead + 1):
+            day_dir = settings.var_dir / "logs" / stream / (today + dt.timedelta(days=n)).isoformat()
+            if not day_dir.is_dir():
+                shared_dir(day_dir, settings.var_dir)
+                made.append(day_dir)
+    return made
+
+
+def _expired_days(settings: Settings, today: dt.date) -> list[Path]:
+    days_kept = {"app": settings.app_retention_days, "audit": settings.audit_retention_days}
+    out: list[Path] = []
+    for stream in LOG_STREAMS:
         base = settings.var_dir / "logs" / stream
         if not base.is_dir():
             continue
@@ -166,7 +192,33 @@ def prune(settings: Settings, today: dt.date | None = None) -> list[Path]:
                 day = dt.date.fromisoformat(day_dir.name)
             except ValueError:
                 continue
-            if (today - day).days > days:
-                shutil.rmtree(day_dir)
-                removed.append(day_dir)
-    return removed
+            if day_dir.is_dir() and (today - day).days > days_kept[stream]:
+                out.append(day_dir)
+    return out
+
+
+def prune(settings: Settings, today: dt.date | None = None) -> Pruned:
+    """Delete app and audit logs past their retention (G5). Run by the admin's daily job.
+
+    A file the admin may not delete (in a day folder someone else made, before prepare_days ran)
+    is kept and reported; the folder goes once it is empty."""
+    today = today or utc_now().date()
+    result = Pruned()
+    for day_dir in _expired_days(settings, today):
+        for f in sorted(day_dir.iterdir()):
+            try:
+                if f.is_dir() and not f.is_symlink():
+                    shutil.rmtree(f)
+                else:
+                    f.unlink()
+                result.removed.append(f)
+            except FileNotFoundError:
+                continue
+            except PermissionError:
+                result.kept.append(f)
+        try:
+            day_dir.rmdir()
+            result.removed.append(day_dir)
+        except OSError:
+            continue  # not empty, or not ours to remove
+    return result

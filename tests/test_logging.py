@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+from pathlib import Path
 
 from codespringhub.core import logging as hublog
 
@@ -50,10 +51,65 @@ def test_prune_by_retention(cfg):
         ("audit", "2026-01-01"),
     ):
         (cfg.var_dir / "logs" / stream / day).mkdir(parents=True)
-    removed = hublog.prune(cfg, today=dt.date(2026, 12, 16))
-    assert sorted(p.name for p in removed) == ["2025-06-01", "2026-01-01"]
+    (cfg.var_dir / "logs" / "app" / "2026-01-01" / "alice.jsonl").write_text("{}\n")
+    pruned = hublog.prune(cfg, today=dt.date(2026, 12, 16))
+    assert sorted(p.name for p in pruned.removed) == ["2025-06-01", "2026-01-01", "alice.jsonl"]
+    assert pruned.kept == []
     assert (cfg.var_dir / "logs" / "audit" / "2026-01-01").is_dir()
     assert (cfg.var_dir / "logs" / "app" / "2026-12-01").is_dir()
+
+
+def test_prune_keeps_what_the_admin_may_not_delete(cfg, monkeypatch):
+    """A day folder someone else made: the sticky bit stops the admin deleting their file."""
+    day = cfg.var_dir / "logs" / "audit" / "2025-01-01"
+    day.mkdir(parents=True)
+    for user in ("alice", "bob"):
+        (day / f"{user}.jsonl").write_text("{}\n")
+    real_unlink = Path.unlink
+
+    def unlink(self, missing_ok=False):
+        if self.name == "bob.jsonl":
+            raise PermissionError(1, "Operation not permitted")
+        return real_unlink(self, missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    pruned = hublog.prune(cfg, today=dt.date(2026, 12, 16))
+    assert [p.name for p in pruned.removed] == ["alice.jsonl"]
+    assert [p.name for p in pruned.kept] == ["bob.jsonl"]
+    assert (day / "bob.jsonl").is_file()  # the folder stays until it is empty
+
+
+def test_writing_never_deletes_old_logs(cfg):
+    """People never clean logs, not even their own: only the admin's daily job does."""
+    old = cfg.var_dir / "logs" / "audit" / "2025-01-01"
+    old.mkdir(parents=True)
+    (old / "alice.jsonl").write_text("{}\n")
+    assert hublog.write(cfg, "audit", "alice", hublog.record(cfg, "x", {}))
+    assert (old / "alice.jsonl").is_file()
+
+
+def test_prepare_days_makes_shared_folders_ahead(cfg):
+    made = hublog.prepare_days(cfg, today=dt.date(2026, 12, 30), ahead=3)
+    assert len(made) == 8  # app and audit, today plus 3 days
+    for stream in ("app", "audit"):
+        for day in ("2026-12-30", "2027-01-02"):
+            folder = cfg.var_dir / "logs" / stream / day
+            assert folder.stat().st_mode & 0o7777 == hublog.SHARED_DIR_MODE
+    assert hublog.prepare_days(cfg, today=dt.date(2026, 12, 30), ahead=3) == []  # already there
+
+
+def test_log_maintenance_command(cfg, capsys):
+    from codespringhub import server
+
+    expired = cfg.var_dir / "logs" / "app" / "2020-01-01"
+    expired.mkdir(parents=True)
+    (expired / "alice.jsonl").write_text("{}\n")
+    server.main(["--log-maintenance"])
+    out = capsys.readouterr().out
+    assert "log folders made: 16" in out
+    assert "expired files and folders removed: 2" in out
+    assert "expired files kept (not the admin's to delete): 0" in out
+    assert not expired.exists()
 
 
 def test_day_folders_are_shared_with_the_group(cfg):

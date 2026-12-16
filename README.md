@@ -43,6 +43,16 @@ The portal runs per person on the login node (127.0.0.1 only), started by `hub_o
 out one-time links. To work on the pages, run a portal and `PORTAL_PORT=<its port> npm run dev` in
 `portal/`.
 
+Logs are cleaned only by the admin's daily job, never by people (not even their own):
+
+```bash
+uv run codespringhub --log-maintenance
+```
+
+It makes the next week's app and audit day folders, so the admin owns them and may delete anyone's
+file in them, then deletes logs past their retention (app 90 days, audit 365). Files it may not
+delete (in a folder someone else made) are listed and kept.
+
 ## Installs
 
 | Install | Folder | Who |

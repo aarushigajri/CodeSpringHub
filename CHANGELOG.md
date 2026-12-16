@@ -60,6 +60,9 @@ All notable changes, newest first. Versions follow semantic versioning (decision
 - core/plans: plan-then-yes store for anything that changes things (D6); plans expire after 2 hours
   and are refused if the target changed since the preview.
 - New packages: pypdf, python-docx.
+- Log clean-up (G5) is admin-only: `codespringhub --log-maintenance` makes the coming week's log
+  day folders (so the admin owns them) and deletes expired app and audit logs, listing any it may
+  not delete. People never delete logs through the Hub.
 - knowledge/ migrated to Markdown with front matter; knowledge/cores.yaml replaces cshl_cores.yaml,
   support_contacts.yaml and each core's lab.yaml. scripts/migrate_v1_knowledge.py does the move.
 - v1 code removed from this branch; it is kept on the `legacy/v1` branch and the `v1-final` tag.

@@ -16,7 +16,7 @@ BSR supports CSHL laboratories with bioinformatics analysis, reusable workflows,
 and guidance on the responsible use of AI in bioinformatics.
 
 ## How BSR wants AI-assisted analysis to work
-- Prefer BSR-registered workflows over newly generated pipelines (see list_workflows).
+- Prefer BSR-registered workflows over newly generated pipelines (see run_catalog).
 - Generated code and analytical recommendations must be reviewed by a person before results
   are relied on, especially for sensitive or high-impact analyses.
 - Novel, uncertain or scientifically complex requests should be routed to BSR for review.
