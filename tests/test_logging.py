@@ -54,3 +54,14 @@ def test_prune_by_retention(cfg):
     assert sorted(p.name for p in removed) == ["2025-06-01", "2026-01-01"]
     assert (cfg.var_dir / "logs" / "audit" / "2026-01-01").is_dir()
     assert (cfg.var_dir / "logs" / "app" / "2026-12-01").is_dir()
+
+
+def test_day_folders_are_shared_with_the_group(cfg):
+    """Several people write into the same day's audit folder (like v1's var/events)."""
+    rec = hublog.record(cfg, "tool call", {"event.name": "tool.call"}, "INFO")
+    assert hublog.write(cfg, "audit", "alice", rec)
+    day = next((cfg.var_dir / "logs" / "audit").iterdir())
+    for folder in (day, day.parent, day.parent.parent):
+        assert folder.stat().st_mode & 0o7777 == hublog.SHARED_DIR_MODE, folder
+    assert hublog.write(cfg, "audit", "bob", rec)  # second writer reuses the folder untouched
+    assert day.stat().st_mode & 0o7777 == hublog.SHARED_DIR_MODE

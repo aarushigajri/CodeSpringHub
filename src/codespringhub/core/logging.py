@@ -108,12 +108,39 @@ def record(
     }
 
 
+SHARED_DIR_MODE = 0o3770  # setgid + sticky: the group adds files, only a file's owner removes it
+
+
+def shared_dir(path: Path, root: Path) -> None:
+    """Create a folder that everyone in the install's group writes into (a day's audit or app log).
+
+    Like v1's var/events: group rwx, nobody else, setgid so files keep the group, sticky so people
+    can't delete or rename each other's files. Only folders made here are chmod-ed (never an existing
+    one, which on GPFS may carry an inherited ACL that a chmod would replace)."""
+    root.mkdir(parents=True, exist_ok=True)  # var/ itself is set up with the install, never chmod-ed here
+    missing: list[Path] = []
+    p = path
+    while not p.is_dir() and p != root and root in p.parents:
+        missing.append(p)
+        p = p.parent
+    for folder in reversed(missing):
+        try:
+            folder.mkdir()
+        except FileExistsError:
+            continue  # someone else made it a moment ago; theirs has the same mode
+        folder.chmod(SHARED_DIR_MODE)
+    path.mkdir(parents=True, exist_ok=True)
+
+
 def write(settings: Settings, stream: Stream, user: str, rec: Mapping[str, Any]) -> bool:
     """Append one record. Returns False (and says why on stderr) instead of raising."""
     try:
         when = dt.datetime.fromisoformat(str(rec["timestamp"]).replace("Z", "+00:00"))
         path = stream_path(settings, stream, user, when)
-        path.parent.mkdir(parents=True, exist_ok=True)
+        if stream == "activity":
+            path.parent.mkdir(parents=True, exist_ok=True)  # the person's own folder (user_space)
+        else:
+            shared_dir(path.parent, settings.var_dir)
         line = json.dumps(rec, ensure_ascii=False, default=str, separators=(",", ":")) + "\n"
         # 0o640: the person and the admins' group can read it; nobody else. On GPFS the folder's
         # inherited ACL decides, so the mode is never changed afterwards (a chmod would replace it).
