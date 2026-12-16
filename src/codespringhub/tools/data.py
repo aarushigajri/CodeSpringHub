@@ -14,7 +14,7 @@ from ..core.config import settings
 from ..core.envelope import NextStep, ok
 from ..core.errors import Forbidden, InvalidInput
 from ..core.identity import current_user
-from ..services import data
+from ..services import data, runs
 from .registry import REGISTRY, hub_tool
 
 
@@ -109,7 +109,11 @@ def data_describe(id: str) -> dict[str, Any]:
         "missing": missing,
         "files": data.summary(entries, complete),
         "pipelines": pipelines,
-        "runs": [],
+        "runs": [
+            {"run_id": r["run_id"], "pipeline": r.get("pipeline"), "started": r.get("submitted")}
+            for r in runs.records(cfg, card.owner).values()
+            if r.get("dataset_id") == card.id
+        ],
     }
     nxt: list[NextStep] = []
     say = None
@@ -117,8 +121,7 @@ def data_describe(id: str) -> dict[str, Any]:
         say = f"This dataset's card is missing: {', '.join(missing)}. Can you tell me?"
         nxt.append({"tool": "data_register", "why": "action=update to fill in the missing fields"})
     if pipelines:
-        tool = "run_describe" if "run_describe" in REGISTRY else "run_catalog"
-        nxt.append({"tool": tool, "why": f"look at {pipelines[0]['id']}, which fits this dataset"})
+        nxt.append({"tool": "run_catalog", "why": f"describe {pipelines[0]['id']}, which fits this dataset"})
     nxt.append({"tool": "data_preview", "why": "list files, or check reads or a sample sheet"})
     return ok(out, say=say, next=nxt, refs=[card.id], warnings=warnings)
 

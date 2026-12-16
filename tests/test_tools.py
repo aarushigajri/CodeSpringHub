@@ -56,7 +56,7 @@ def test_hub_help_second_call_repairs_nothing(cfg):
 
 
 def test_hub_help_topic_filter(cfg):
-    assert hub_help(topic="runs")["data"]["tools"] == []
+    assert {t["name"] for t in hub_help(topic="runs")["data"]["tools"]} >= {"run_plan", "run_submit"}
     assert {t["name"] for t in hub_help(topic="knowledge")["data"]["tools"]} >= {"kb_search", "kb_read"}
 
 
@@ -146,4 +146,11 @@ def test_server_lists_enabled_tools():
         "data_describe",
         "data_preview",
         "data_register",
+        "run_catalog",
+        "run_plan",
+        "run_submit",
+        "run_status",
+        "run_outputs",
+        "run_logs",
+        "run_control",
     ]

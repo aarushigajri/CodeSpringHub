@@ -16,6 +16,8 @@ from pathlib import Path
 from .config import Settings
 from .identity import home_dir
 
+__all__ = ["CONTEXT_TEMPLATE", "UserSpace", "ensure", "home_dir", "paths_for"]
+
 CONTEXT_TEMPLATE = """---
 title: My context
 scope: personal

@@ -20,6 +20,14 @@ All notable changes, newest first. Versions follow semantic versioning (decision
   length, pairing, estimated count, mean Phred and % Q30, never sequences; first rows of CSV, TSV,
   text or Excel tables), data_register (card edits after a yes; marking sensitive is immediate).
   Dataset IDs are ds:<user>/<name>; sensitive datasets give summaries only.
+- Execution tools (E5): run_catalog, run_plan, run_submit, run_status, run_outputs, run_logs,
+  run_control, all through csp under the person's own account. run_plan builds csp's request from a
+  dataset (its sample sheet, else FASTQ file names; groups and per-sample columns proposed in chat
+  are marked), resolves dataset files for file inputs and path parameters, checks storage (input x 3
+  for FASTQ pipelines, x 2 scRNA-seq, x 1 otherwise) and shows a preview; run_submit re-checks and
+  refuses if the dataset changed. Paths are swapped for labels (<results>, ds:..., ~, <csp>).
+- Runs are linked to their dataset, so data_describe lists them.
+- Replies that are over the size limit keep one-item lists and shrink what is inside them.
 - codespringhub-data: register a data folder from the shell until the portal's folder picker exists.
 - New package: openpyxl.
 - core/plans: plan-then-yes store for anything that changes things (D6); plans expire after 2 hours

@@ -71,7 +71,8 @@ def _largest(node: Any, path: tuple[Any, ...] = ()) -> tuple[int, tuple[Any, ...
     else:
         return best
     for key, value in items:
-        if isinstance(value, list | str):
+        # A one-item list is never halved (that would empty it); what is inside it is shrunk instead.
+        if isinstance(value, str) or (isinstance(value, list) and len(value) > 1):
             s = len(json.dumps(value, ensure_ascii=False, default=str))
             if s > best[0]:
                 best = (s, (*path, key), value)
