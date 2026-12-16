@@ -85,8 +85,9 @@ def kb_cores(core: str | None = None, service: str | None = None) -> dict[str, A
 def kb_public_data(organism: str | None = None, pipeline: str | None = None) -> dict[str, Any]:
     if organism is not None and not organism.strip():
         raise InvalidInput("organism is empty.")
-    refs = references.find(settings(), organism, pipeline)
-    warnings = [] if refs else ["No BSR reference matches. Ask BSR before using any other reference."]
+    refs, warnings = references.lookup(settings(), organism, pipeline)
+    if not refs:
+        warnings.append("No BSR reference matches. Ask BSR before using any other reference.")
     nxt: list[NextStep] = (
         [{"tool": "run_catalog", "why": "see the pipeline's full parameters"}] if refs else []
     )
