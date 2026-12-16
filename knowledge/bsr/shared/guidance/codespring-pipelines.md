@@ -20,7 +20,7 @@ Results go to the person's own CodeSpringApp results folder (`~/csl_results/<pro
 
 | Data | BSR pipeline | Start it from |
 |---|---|---|
-| Bulk RNA-seq (FASTQ) | CodeSpringLab RNA-seq | **Claude** (run_plan) or CodeSpringApp |
+| Bulk RNA-seq (FASTQ) | CodeSpringLab RNA-seq | **Claude** (run_questions, then run_plan) or CodeSpringApp |
 | Bulk ATAC-seq | CodeSpringLab ATAC (Bowtie2, MACS2, DiffBind) | CodeSpringApp |
 | Bulk ChIP-seq | CodeSpringLab ChIP (Bowtie2, MACS2 with matched input, HOMER) | CodeSpringApp |
 | CUT&RUN | nf-core/cutandrun 3.2.2 run by CodeSpringApp (paired-end), or native SEACR/MACS2 | CodeSpringApp |

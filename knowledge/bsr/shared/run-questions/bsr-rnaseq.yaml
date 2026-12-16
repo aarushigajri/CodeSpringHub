@@ -1,0 +1,71 @@
+# Questions BSR's Agent asks before it plans a bulk RNA-seq run (pipeline bsr/rnaseq).
+#
+# BSR edits this file; no code change is needed. A pipeline can also carry the same list itself,
+# under `questions:` in its csp description, which then wins over this file. A pipeline with
+# neither gets the automatic list: project name, its required settings, and run mode.
+#
+# Each question:
+#   id        a setting of the pipeline, or `project` or `run_mode`
+#   label     short name used in the plan ("Your choices")
+#   ask       the question, in plain words (Claude may reword it to fit the chat)
+#   suggest   where the suggested answer comes from:
+#               dataset_name   the dataset's short name (project only)
+#               organism       the current reference for the dataset's organism
+#               group_column   the dataset's sample-sheet column that splits samples into groups
+#               control_group  a group of that column named like a control (control, WT, vehicle...)
+#               default        the pipeline's own default
+#               {value: x}     a fixed value; add `say: ...` to word it for the person
+#   when      ask only once this other question has an answer
+#   required  no plan is made without an answer
+#   remember  next time, suggest the person's last answer (kept privately in their ~/.codespring)
+# `see` lists Knowledge pages that explain the choices.
+
+pipeline: bsr/rnaseq
+intro: Before I plan this, a few quick choices. Say yes to take my suggestions, or change any of them.
+see: [kb:bsr/guidance/codespring-pipelines]
+questions:
+  - id: project
+    label: Project
+    ask: What should we call this project? It names the results folder.
+    suggest: dataset_name
+    required: true
+  - id: genome
+    label: Reference genome
+    ask: Which reference genome should we align to?
+    suggest: organism
+    required: true
+    remember: true
+  - id: deseq2_column
+    label: Compare by
+    ask: Which sample-sheet column holds the groups to compare? Leave it empty to skip differential expression.
+    suggest: group_column
+  - id: deseq2_reference
+    label: Control group
+    ask: Which group is the control, the one the others are compared against?
+    suggest: control_group
+    when: deseq2_column
+  - id: deseq2_comparisons
+    label: Comparisons
+    ask: Compare every other group against the control, or only some of them?
+    suggest: {value: [], say: every other group against the control}
+    when: deseq2_column
+  - id: deseq2_covariates
+    label: Also account for
+    ask: Is there anything else to account for, such as batch or sex? Only columns in the sample sheet can be used.
+    when: deseq2_column
+  - id: gsea_sets
+    label: Pathway analysis (GSEA)
+    ask: Should we run pathway analysis (GSEA) on the results? If so, which gene-set libraries (up to 6)?
+    suggest: default
+    when: deseq2_column
+    remember: true
+  - id: quantifiers
+    label: Extra quantifiers
+    ask: Do you also want the optional RSEM or Kallisto quantifiers?
+    suggest: default
+    remember: true
+  - id: run_mode
+    label: Run mode
+    ask: Run all steps straight through, or pause after each step so you can check it?
+    suggest: {value: all}
+    remember: true

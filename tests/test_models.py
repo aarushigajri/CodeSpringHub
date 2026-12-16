@@ -6,7 +6,7 @@ import pytest
 
 from codespringhub.services import models
 from codespringhub.tools.infer import infer_models
-from codespringhub.tools.run import run_catalog, run_outputs, run_plan, run_submit
+from codespringhub.tools.run import run_catalog, run_outputs, run_plan, run_questions, run_submit
 from test_runs import GROUPS, RNASEQ, card, fake, folder  # noqa: F401 - shared fixtures
 
 CARD = {
@@ -97,7 +97,7 @@ def test_full_card(with_models, monkeypatch):
         "approved_on",
     }
     assert card_["version"] == "2.0.0" and "genome" in r["data"]["params"]
-    assert r["next"][0]["tool"] == "run_plan"
+    assert r["next"][0]["tool"] == "run_questions"
     for hidden in ("bsr/half", "mine-model", "bsr/rnaseq", "bsr/nope"):
         assert infer_models(id=hidden)["error"]["code"] == "NOT_FOUND", hidden
 
@@ -116,8 +116,14 @@ def test_card_fields_complete():
 
 
 def plan_model(card, model_id="bsr/ess"):
+    qid = (run_questions(pipeline=model_id, dataset_id=card.id).get("data") or {}).get("questions_id")
     return run_plan(
-        pipeline=model_id, dataset_id=card.id, project="pred1", params={"genome": "mouse_m39"}, groups=GROUPS
+        pipeline=model_id,
+        dataset_id=card.id,
+        project="pred1",
+        params={"genome": "mouse_m39"},
+        groups=GROUPS,
+        questions_id=qid,
     )
 
 
@@ -155,6 +161,7 @@ def test_plain_pipeline_outputs_are_not_labelled(fake, card):
         project="exp1",
         params={"genome": "mouse_m39"},
         groups=GROUPS,
+        questions_id=run_questions(pipeline="bsr/rnaseq", dataset_id=card.id)["data"]["questions_id"],
     )
     run_submit(plan_id=r["data"]["plan_id"], confirmed=True)
     out = run_outputs(run_id="rnaseq-exp1")

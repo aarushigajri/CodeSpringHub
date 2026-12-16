@@ -14,7 +14,7 @@ from .registry import hub_tool
     category="infer",
     purpose="List the BSR-approved models, or show one model's full card (what it predicts, training data, validation, limits, citation, licence, inputs and parameters).",
     use_when="the person asks for a prediction, or which models exist for a task.",
-    not_for="pipelines (run_catalog). Models are run with run_plan, like pipelines.",
+    not_for="pipelines (run_catalog). Models are run like pipelines: run_questions, then run_plan.",
     example='infer_models(task="gene-essentiality") or infer_models(id="bsr/virtualcrispr")',
     log_args=("id", "task", "organism"),
 )
@@ -33,7 +33,12 @@ def infer_models(
             "params": detail["params"],
             "outputs": detail["outputs"],
         }
-        nxt: list[NextStep] = [{"tool": "run_plan", "why": f"run it: run_plan(pipeline={id!r}, ...)"}]
+        nxt: list[NextStep] = [
+            {
+                "tool": "run_questions",
+                "why": f"ask the person's choices first: run_questions(pipeline={id!r}, ...)",
+            }
+        ]
         return ok(out, next=nxt, refs=[id])
     found = models.list_models(cfg, task, organism)
     say = None if found else "BSR has no approved models for that yet. BSR can tell you what's coming."

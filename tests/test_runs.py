@@ -17,6 +17,7 @@ from codespringhub.tools.run import (
     run_logs,
     run_outputs,
     run_plan,
+    run_questions,
     run_status,
     run_submit,
 )
@@ -284,7 +285,13 @@ def plan(card, **kw):
         "groups": GROUPS,
     }
     args.update(kw)
+    args.setdefault("questions_id", asked(args["pipeline"], args["dataset_id"]))
     return run_plan(**args)
+
+
+def asked(pipeline, dataset_id):
+    """The person was shown the questions (what Claude does before planning)."""
+    return (run_questions(pipeline=pipeline, dataset_id=dataset_id).get("data") or {}).get("questions_id")
 
 
 def leaks(reply, *paths) -> list[str]:
@@ -354,7 +361,11 @@ def test_plan_from_file_names(fake, card, folder, isolated):
     assert d["samples"][0] == {"sample": "KO1", "groups": {"condition": "KO"}, "from": "file names, proposed"}
     assert d["results"] == "~/csl_results/rnaseq/exp1"
     assert d["slurm_jobs"] == 9
-    assert "Start this run?" in r["say"] and "KO1*" in r["say"] and "proposed in this chat" in r["say"]
+    assert (
+        "Start it, or tell me what to change." in r["say"]
+        and "KO1*" in r["say"]
+        and "proposed in this chat" in r["say"]
+    )
     spec = fake.calls[-1][1]
     row = next(x for x in spec["samples"] if x["sample"] == "WT1")
     assert row["fastq_1"] == str(folder / "fastq" / "WT1_S1_L001_R1_001.fastq.gz")
@@ -385,7 +396,7 @@ def test_plan_from_sample_sheet(fake, card, folder):
     ]
     assert (
         "samples from samplesheet.csv" in r["say"]
-        and "*" not in r["say"].split("Samples")[1].split("Parameters")[0]
+        and "*" not in r["say"].split("Samples")[1].split("Steps")[0]
     )
     assert fake.calls[-1][1]["samples"][0]["fastq_1"] == str(folder / "fastq" / "WT1_S1_L001_R1_001.fastq.gz")
 
@@ -436,6 +447,7 @@ def test_plan_files_pipeline(fake, cfg, tmp_path):
         project="sc1",
         params={"species": "mouse"},
         files={"object": "obj.h5ad"},
+        questions_id=asked("bsr/scenic", sc.id),
     )
     assert r["ok"], r
     assert fake.calls[-1][1]["files"] == {"object": str(d / "obj.h5ad")}
@@ -447,6 +459,7 @@ def test_plan_files_pipeline(fake, cfg, tmp_path):
             project="sc1",
             params={"species": "mouse"},
             files={"object": "../../etc/passwd"},
+            questions_id=asked("bsr/scenic", sc.id),
         )["error"]["code"]
         == "INVALID_INPUT"
     )

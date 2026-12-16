@@ -148,6 +148,7 @@ def test_server_lists_enabled_tools():
         "data_preview",
         "data_register",
         "run_catalog",
+        "run_questions",
         "run_plan",
         "run_submit",
         "run_status",

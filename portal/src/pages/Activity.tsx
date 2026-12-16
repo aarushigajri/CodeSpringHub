@@ -19,6 +19,7 @@ const LABELS: Record<string, string> = {
   data_preview: "Previewed a dataset",
   data_register: "Updated a dataset card",
   run_catalog: "Looked at pipelines",
+  run_questions: "Asked the choices for a run",
   run_plan: "Planned a run",
   run_submit: "Started a run",
   run_status: "Checked runs",

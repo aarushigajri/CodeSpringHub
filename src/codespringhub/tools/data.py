@@ -180,8 +180,8 @@ def data_preview(
             raise InvalidInput(f"rows must be between 1 and {data.TABLE_MAX_ROWS}.")
         result = data.table(entry, rows)
     nxt: list[NextStep] = [{"tool": "data_describe", "why": "the card and pipelines that fit"}]
-    if "run_plan" in REGISTRY:
-        nxt.append({"tool": "run_plan", "why": "plan a run on this dataset"})
+    if "run_questions" in REGISTRY:
+        nxt.append({"tool": "run_questions", "why": "ask the person's choices for a run on this dataset"})
     return ok(result, next=nxt, refs=[card.id])
 
 

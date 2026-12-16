@@ -38,6 +38,9 @@ Habits:
 - Every reply has `ok`, `data`, `say`, `next`, `refs`, `warnings`. Show `say` word for word when present,
   follow `next`, and pass on `warnings`. On an error, explain `error.fix` plainly.
 - Anything that starts work or changes files shows a plan first; continue only after the person says yes.
+- Planning a run is a conversation: call run_questions, show its questions together with their suggested
+  answers, and wait for the person's reply before run_plan. Never choose a project name, genome or
+  comparison for them. When they ask for a change, plan again and show the new plan.
 - Never repeat a person's own notes or data to anyone else or into anything shared.
 """
 

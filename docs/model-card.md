@@ -1,7 +1,7 @@
 # Model card layout (proposed, to agree with James)
 
 A model is a csp pipeline folder whose `task` includes `inference`. It runs exactly like a pipeline
-(run_plan, run_submit, run_status, run_outputs, run_logs, run_control). Its `pipeline.yaml` carries
+(run_questions, run_plan, run_submit, run_status, run_outputs, run_logs, run_control). Its `pipeline.yaml` carries
 a `model_card` block. The Hub offers a model only if it comes from the shared install (`scope: bsr`
 or `lab:<name>` after BSR review) and every field below is filled in (`cell_types` may be empty).
 

@@ -1,5 +1,9 @@
-"""Execution tools (spec cards E5): run_catalog, run_plan, run_submit, run_status, run_outputs,
-run_logs, run_control.
+"""Execution tools (spec cards E5): run_catalog, run_questions, run_plan, run_submit, run_status,
+run_outputs, run_logs, run_control.
+
+Planning is two-way: run_questions gives the person a few choices (project name, genome, what to
+compare...) with suggested answers; run_plan only plans once they have been asked, and shows their
+choices apart from BSR's defaults so they can change any of them.
 
 All work goes through csp under the person's own account. Paths never reach Claude: they are
 swapped for labels (<results>, ds:<user>/<name>, ~, <csp>). Sample names and log text are never
@@ -15,9 +19,9 @@ from typing import Any, Literal
 from ..core import plans
 from ..core.config import settings
 from ..core.envelope import NextStep, ok
-from ..core.errors import InvalidInput, PlanExpired
+from ..core.errors import HubError, InvalidInput, PlanExpired
 from ..core.identity import current_user
-from ..services import csp, data, models, runs
+from ..services import csp, data, models, questions, runs
 from .registry import REGISTRY, hub_tool
 
 NEXT_BY_STATE: dict[str, list[NextStep]] = {
@@ -49,7 +53,9 @@ def run_catalog(
     scope: Literal["bsr", "nf-core", "lab", "mine"] | None = None,
 ) -> dict[str, Any]:
     cfg = settings()
-    nxt: list[NextStep] = [{"tool": "run_plan", "why": "plan a run with the chosen pipeline and dataset"}]
+    nxt: list[NextStep] = [
+        {"tool": "run_questions", "why": "ask the person's choices for the chosen pipeline and dataset"}
+    ]
     if id:
         return ok(runs.describe(cfg, id), next=nxt, refs=[id])
     out = runs.catalog(cfg, assay, organism, scope)
@@ -62,14 +68,56 @@ def plan_name(built: runs.Built) -> str | None:
     return str(name) if name else None
 
 
-def _preview(built: runs.Built, plan: dict[str, Any], store: dict[str, Any], card: data.Card | None) -> str:
+def _choices(
+    built: runs.Built,
+    plan: dict[str, Any],
+    labels: dict[str, str],
+    given: dict[str, Any],
+    worded: dict[str, tuple[Any, str]],
+) -> tuple[list[str], list[str], list[str]]:
+    """(the person's choices, other settings given, BSR defaults left as they are) for the preview."""
     mask = built.masker
+    params = plan.get("params") or {}
+    mine = [f"  {labels.get('project', 'Project')}: {plan['project']}"]
+    for qid, label in labels.items():
+        if qid in ("project", "run_mode"):
+            continue
+        if qid in given:
+            value = params.get(qid, given[qid])
+            said = worded[qid][1] if qid in worded and worded[qid][0] == value else None
+            mine.append(f"  {label}: {said or questions.show(mask.any(value))}")
+    if "run_mode" in labels:
+        mine.append(f"  {labels['run_mode']}: {questions.show(plan['run_mode'])}")
+    other = [f"{k}={mask.any(v)}" for k, v in params.items() if k in given and k not in labels]
+    decl = built.pipeline.get("params") or {}
+    defaults = [
+        f"{k}={questions.show(mask.any(d['default']))}"
+        for k, d in decl.items()
+        if k not in given and isinstance(d, dict) and "default" in d
+    ]
+    return mine, other, defaults
+
+
+def _preview(
+    built: runs.Built,
+    plan: dict[str, Any],
+    store: dict[str, Any],
+    card: data.Card | None,
+    labels: dict[str, str],
+    given: dict[str, Any],
+    worded: dict[str, tuple[Any, str]],
+) -> str:
+    mask = built.masker
+    mine, other, defaults = _choices(built, plan, labels, given, worded)
     lines = [
         f"Pipeline: {plan.get('name')} ({plan['pipeline']} {plan.get('version')}, csp {(plan.get('release') or {}).get('release')})",
         f"Dataset: {card.id if card else '(none)'}"
         + (f", samples from {built.sheet}" if built.sheet else ""),
-        f"Project: {plan['project']}    Mode: {'all steps' if plan['run_mode'] == 'all' else 'pause after each step'}",
+        "Your choices:",
+        *mine,
     ]
+    if "run_mode" not in labels:
+        lines.append(f"  Mode: {questions.show(plan['run_mode'])}")
     if built.samples:
         proposed = any("proposed" in s["from"] for s in built.samples)
         lines.append(
@@ -84,8 +132,10 @@ def _preview(built: runs.Built, plan: dict[str, Any], store: dict[str, Any], car
             lines.append(f"  - ... and {len(built.samples) - 60} more")
     if plan.get("files"):
         lines.append("Files: " + ", ".join(f"{k}={mask.path(v)}" for k, v in plan["files"].items()))
-    params = {k: mask.any(v) for k, v in (plan.get("params") or {}).items()}
-    lines.append("Parameters: " + (", ".join(f"{k}={v}" for k, v in params.items()) or "(defaults)"))
+    if other:
+        lines.append("Other settings: " + ", ".join(other))
+    if defaults:
+        lines.append("BSR defaults (unchanged): " + ", ".join(defaults))
     run_steps = [s["name"] for s in plan["steps"] if s["runs"]]
     skipped = [s["name"] for s in plan["steps"] if not s["runs"]]
     lines.append("Steps: " + ", ".join(run_steps) + (f" (skipped: {', '.join(skipped)})" if skipped else ""))
@@ -97,27 +147,88 @@ def _preview(built: runs.Built, plan: dict[str, Any], store: dict[str, Any], car
     return "\n".join(lines)
 
 
+def _ask(
+    cfg: Any, user: str, pipeline: str, dataset_id: str | None, card: data.Card | None
+) -> dict[str, Any]:
+    m = csp.describe(cfg, pipeline)
+    if models.is_model(m):
+        models.check_for_run(m)
+    qs = questions.build(cfg, user, m, card)
+    token = plans.create(cfg, user, "run_questions", {"pipeline": pipeline, "dataset_id": dataset_id}, "")
+    qs["questions_id"] = token.id
+    return ok(
+        qs,
+        say=questions.say(qs),
+        next=[
+            {
+                "tool": "run_plan",
+                "why": "after the person answers (or says yes to the suggestions): "
+                f"run_plan(..., questions_id={token.id!r}) with their answers. Don't plan before they reply.",
+            }
+        ],
+        refs=[r for r in (pipeline, dataset_id, *qs["see"]) if r],
+    )
+
+
 @hub_tool(
     category="run",
-    purpose="Check a requested run and show exactly what would happen (samples, groups, parameters, steps, jobs, storage). Changes nothing.",
-    use_when="after the person has chosen a pipeline, dataset and settings. Always before run_submit.",
+    purpose="The choices to ask the person before planning a run (project name, genome, what to compare, "
+    "extras, run mode), each with a suggested answer and where it came from. Changes nothing.",
+    use_when="once the pipeline and dataset are known, before run_plan. Show `say` and wait for the "
+    "person's answers; ask them all together.",
+    not_for="planning the run itself (run_plan, with the questions_id and the answers).",
+    example='run_questions(pipeline="bsr/rnaseq", dataset_id="ds:jdoe/ppard-cd8")',
+    log_args=("pipeline", "dataset_id"),
+)
+def run_questions(pipeline: str, dataset_id: str | None = None) -> dict[str, Any]:
+    cfg = settings()
+    user = current_user()
+    card = data.get(cfg, user, dataset_id) if dataset_id else None
+    return _ask(cfg, user, pipeline, dataset_id, card)
+
+
+def _asked(cfg: Any, user: str, questions_id: str | None, pipeline: str, dataset_id: str | None) -> bool:
+    """True if the person was shown this pipeline's questions for this dataset (in the last 2 hours)."""
+    if not questions_id:
+        return False
+    try:
+        token = plans.load(cfg, user, questions_id, "run_questions", True)
+    except HubError:
+        return False
+    return token.payload == {"pipeline": pipeline, "dataset_id": dataset_id}
+
+
+@hub_tool(
+    category="run",
+    purpose="Plan a run with the person's answers and show exactly what would happen (their choices, "
+    "BSR's defaults, samples, steps, jobs, storage). Changes nothing.",
+    use_when="after run_questions, once the person has answered. Again after any change they ask for. "
+    "Always before run_submit.",
     not_for="starting the run (run_submit, after a yes).",
     example='run_plan(pipeline="bsr/rnaseq", dataset_id="ds:jdoe/ppard-cd8", project="ppard1", '
-    'params={"genome": "mouse_m39"}, groups={"WT1": "WT", "KO1": "KO"})',
+    'params={"genome": "mouse_m39", "deseq2_column": "condition", "deseq2_reference": "WT"}, '
+    'questions_id="plan_...")',
     log_args=("pipeline", "dataset_id", "run_mode", "params:keys"),
 )
 def run_plan(
     pipeline: str,
     dataset_id: str | None,
-    project: str,
+    project: str | None = None,
     params: dict[str, Any] | None = None,
     groups: dict[str, Any] | None = None,
     files: dict[str, str] | None = None,
     run_mode: Literal["all", "step"] = "all",
+    questions_id: str | None = None,
 ) -> dict[str, Any]:
     cfg = settings()
     user = current_user()
     card = data.get(cfg, user, dataset_id) if dataset_id else None
+    if not project or not _asked(cfg, user, questions_id, pipeline, dataset_id):
+        # Not asked yet: the person chooses first.
+        reply = _ask(cfg, user, pipeline, dataset_id, card)
+        reply["data"]["needs_answers"] = True
+        reply.setdefault("warnings", []).append("Ask the person these first; no plan was made.")
+        return reply
     built = runs.build(cfg, user, pipeline, card, project, params or {}, groups, files, run_mode)
     is_model = models.is_model(built.pipeline)
     outside: list[str] = []
@@ -152,7 +263,8 @@ def run_plan(
         },
         runs.fingerprint(built, card),
     )
-    preview = _preview(built, plan, store, card)
+    labels = questions.labels(cfg, built.pipeline)
+    preview = _preview(built, plan, store, card, labels, params or {}, questions.worded(cfg, built.pipeline))
     if is_model:
         use = built.pipeline["model_card"]["intended_use"]
         preview += "\nOutput: predictions, labelled with the model and its version"
@@ -162,7 +274,7 @@ def run_plan(
             )
     if warnings:
         preview += "\n\nPlease note:\n" + "\n".join(f"- {w}" for w in warnings)
-    preview += "\n\nStart this run?"
+    preview += "\n\nStart it, or tell me what to change."
     out = {
         "plan_id": stored.id,
         "expires_at": stored.expires_at,
@@ -185,7 +297,11 @@ def run_plan(
             {
                 "tool": "run_submit",
                 "why": "only after the person says yes: run_submit(plan_id=..., confirmed=true)",
-            }
+            },
+            {
+                "tool": "run_plan",
+                "why": "if they want a change: plan again with the same questions_id and show the new plan",
+            },
         ],
         refs=[r for r in (pipeline, dataset_id) if r],
     )
@@ -226,6 +342,7 @@ def run_submit(plan_id: str, confirmed: bool = False) -> dict[str, Any]:
         )
         raise InvalidInput(reasons, fix) from None
     plans.used(cfg, plan)
+    questions.remember(cfg, user, m, spec)
     started = dt.datetime.now().astimezone().isoformat(timespec="seconds")
     runs.record(
         cfg,

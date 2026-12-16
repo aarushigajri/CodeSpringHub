@@ -65,6 +65,15 @@ All notable changes, newest first. Versions follow semantic versioning (decision
   the reconnect helper, laptop/connect.py, carried over from v1), then claude_done records the setup
   and opens Settings. The portal's Connect Claude card (Settings, and the Home map's Connection node)
   shows not set up, waiting or connected, with manual and Claude Code settings. open_portal takes a page.
+- Two-way run planning: new run_questions asks the person's choices before a plan (project name,
+  genome, what to compare and the control group, covariates, GSEA, extra quantifiers, run mode), each
+  with a suggested answer and where it came from (their last run, their dataset, BSR, the pipeline).
+  Questions live in a file per pipeline (knowledge/bsr/shared/run-questions/, BSR edits it without
+  code) or in the pipeline's csp description under `questions:`; other pipelines get an automatic
+  list. run_plan makes no plan until the questions were shown (questions_id), lists "Your choices"
+  apart from "BSR defaults (unchanged)", and ends "Start it, or tell me what to change." Answers to
+  `remember` questions are kept in the person's own ~/.codespring/run-answers.json (0600), never in
+  BSR's space.
 - Connect page (/connect) replaces the Settings card: status, the five steps, what changes on the
   laptop, other ways (by hand, Claude Code), privacy. claude_done now opens it. claude_config also
   returns the preference line, where to paste it and a marker; the launcher copies the line to the
