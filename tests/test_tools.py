@@ -142,4 +142,8 @@ def test_server_lists_enabled_tools():
         "my_search",
         "my_read",
         "my_save",
+        "data_list",
+        "data_describe",
+        "data_preview",
+        "data_register",
     ]

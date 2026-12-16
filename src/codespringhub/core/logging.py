@@ -18,6 +18,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import re
 import shutil
 import sys
 from collections.abc import Iterable, Mapping
@@ -32,6 +33,7 @@ SERVICE_NAME = "codespringhub"
 Stream = Literal["app", "audit", "activity"]
 _SEVERITY = {"DEBUG": 5, "INFO": 9, "WARN": 13, "ERROR": 17}
 _MAX_VALUE_CHARS = 120
+_FIELD_NAME = re.compile(r"^[a-z_]{1,30}$")
 
 
 def utc_now() -> dt.datetime:
@@ -50,9 +52,19 @@ def stream_path(settings: Settings, stream: Stream, user: str, when: dt.datetime
 
 
 def allowed_args(args: Mapping[str, Any], allow: Iterable[str]) -> dict[str, Any]:
-    """Keep only allowlisted inputs, as short scalars (G3)."""
+    """Keep only allowlisted inputs, as short scalars (G3).
+
+    "name:keys" logs only the keys of a dict input (e.g. which card fields changed, never values),
+    and only keys that look like field names.
+    """
     out: dict[str, Any] = {}
     for key in allow:
+        if key.endswith(":keys"):
+            name = key[: -len(":keys")]
+            value = args.get(name)
+            if isinstance(value, dict):
+                out[name] = sorted(k for k in value if isinstance(k, str) and _FIELD_NAME.match(k))
+            continue
         if key not in args or args[key] is None:
             continue
         value = args[key]

@@ -159,7 +159,13 @@ def hub_tool(
     return decorate
 
 
+# The order Claude sees tool groups in (spec section E).
+CATEGORY_ORDER = ("account", "kb", "my", "data", "run", "infer")
+
+
 def enabled_tools(cfg: Settings | None = None) -> list[ToolSpec]:
     """Tools this install offers: registered and not switched off by a flag (I5)."""
     cfg = cfg or settings()
-    return [s for s in REGISTRY.values() if cfg.tool_enabled(s.name)]
+    order = {c: i for i, c in enumerate(CATEGORY_ORDER)}
+    tools = [s for s in REGISTRY.values() if cfg.tool_enabled(s.name)]
+    return sorted(tools, key=lambda s: order.get(s.category, len(order)))

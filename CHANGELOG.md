@@ -15,6 +15,13 @@ All notable changes, newest first. Versions follow semantic versioning (decision
 - Personal knowledge tools (E3): my_search and my_read over ~/CodeSpring (context page plus
   Markdown, text, PDF and Word documents; PDF/Word text cached per person), my_save (new notes or
   context-page edits, preview first, saved only after yes; earlier context kept in .history).
+- Data access tools (E4): data_list, data_describe (card, missing fields, file summary by type,
+  BSR pipelines that fit), data_preview (file listing; FASTQ summary from the first 10,000 reads:
+  length, pairing, estimated count, mean Phred and % Q30, never sequences; first rows of CSV, TSV,
+  text or Excel tables), data_register (card edits after a yes; marking sensitive is immediate).
+  Dataset IDs are ds:<user>/<name>; sensitive datasets give summaries only.
+- codespringhub-data: register a data folder from the shell until the portal's folder picker exists.
+- New package: openpyxl.
 - core/plans: plan-then-yes store for anything that changes things (D6); plans expire after 2 hours
   and are refused if the target changed since the preview.
 - New packages: pypdf, python-docx.
