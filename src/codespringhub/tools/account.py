@@ -8,7 +8,7 @@ from ..core import user_space
 from ..core.config import settings
 from ..core.envelope import NextStep, ok
 from ..core.identity import current_user
-from ..services.contacts import bsr_contacts
+from ..services.knowledge import bsr_contacts
 from .registry import FIRST_USE_CREATED, REGISTRY, enabled_tools, hub_tool
 
 Topic = Literal["overview", "knowledge", "data", "runs", "inference", "account"]

@@ -1,3 +1,10 @@
+---
+title: 'Using AI for bioinformatics: BSR guidance'
+source: bsr
+updated: '2026-11-17'
+scope: public
+---
+
 # Using AI for bioinformatics: BSR guidance
 
 AI assistants can help with coding, troubleshooting, interpretation and writing, but

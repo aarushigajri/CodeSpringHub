@@ -105,7 +105,11 @@ def hub_tool(
             request_id = new_id("req")
             started = time.monotonic()
             user = current_user()
-            bound = sig.bind_partial(*args, **kwargs)
+            try:
+                bound = sig.bind(*args, **kwargs)
+                bound.apply_defaults()
+            except TypeError:
+                bound = sig.bind_partial(*args, **kwargs)
             call_args = dict(bound.arguments)
             try:
                 created = _ensure_space(cfg, user)

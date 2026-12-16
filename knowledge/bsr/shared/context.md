@@ -1,3 +1,10 @@
+---
+title: Bioinformatics Shared Resource (BSR)
+source: bsr
+updated: '2026-11-17'
+scope: public
+---
+
 # Bioinformatics Shared Resource (BSR)
 
 > Everyone using CodeSpringHub sees this page (BSR's shared section). Claude reads it first whenever it works with BSR. Edit it freely and save;

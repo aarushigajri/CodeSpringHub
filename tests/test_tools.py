@@ -57,6 +57,7 @@ def test_hub_help_second_call_repairs_nothing(cfg):
 
 def test_hub_help_topic_filter(cfg):
     assert hub_help(topic="runs")["data"]["tools"] == []
+    assert {t["name"] for t in hub_help(topic="knowledge")["data"]["tools"]} >= {"kb_search", "kb_read"}
 
 
 def test_audit_records_allowlisted_args_only(cfg):
@@ -132,4 +133,4 @@ def test_server_lists_enabled_tools():
 
     server = build_server()
     tools = asyncio.run(server.list_tools())
-    assert [t.name for t in tools] == ["hub_help"]
+    assert [t.name for t in tools] == ["hub_help", "kb_search", "kb_read", "kb_cores", "kb_public_data"]

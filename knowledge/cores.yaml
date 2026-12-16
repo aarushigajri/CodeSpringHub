@@ -1,0 +1,137 @@
+# CSHL core facilities on CodeSpringHub (kb_cores). BSR first. on_hub false = a starter page
+# BSR keeps until the core's staff take it over. Contacts are public work emails only.
+source: Migrated from CodeSpringHub v1 lab.yaml files; edit freely, keep the structure.
+cores:
+- id: bsr
+  name: Bioinformatics Shared Resource (BSR)
+  kind: bsr
+  description: CSHL core facility providing bioinformatics analysis, workflows, training
+    and AI guidance.
+  website: https://www.cshl.edu/research/cancer/bioinformatics/
+  contacts:
+  - name: Aarushi Gajri
+    email: gajri@cshl.edu
+  - name: James Rouse
+    email: rouse@cshl.edu
+  - name: Rad Utama
+    email: utama@cshl.edu
+  on_hub: true
+- id: animal
+  name: Animal
+  kind: core
+  description: Animal housing and research support for CSHL investigators.
+  website: https://www.cshl.edu/research/cancer/animal-facility/
+  contacts: []
+  on_hub: false
+- id: animal-tissue-imaging
+  name: Animal & Tissue Imaging
+  kind: core
+  description: Imaging of animal and tissue samples.
+  website: https://www.cshl.edu/research/cancer/animal-tissue-imaging/
+  contacts: []
+  on_hub: false
+- id: antibody-technologies
+  name: Antibody Technologies
+  kind: core
+  description: Development and use of antibodies for research.
+  website: https://www.cshl.edu/research/cancer/antibody-technologies/
+  contacts: []
+  on_hub: false
+- id: cryo-em
+  name: Cryo EM
+  kind: core
+  description: Cryo-electron microscopy for high-resolution structural imaging.
+  website: https://www.cshl.edu/research/core-facilities/cryo-em-facility/
+  contacts: []
+  on_hub: false
+- id: enzymes-reagents
+  name: Enzyme & Reagents
+  kind: core
+  description: Enzymes and laboratory reagents for researchers.
+  website: https://www.cshl.edu/research/core-facilities/enzyme-and-reagents/
+  contacts: []
+  on_hub: false
+- id: flow-cytometry
+  name: Flow Cytometry
+  kind: core
+  description: Cell analysis and sorting by flow cytometry.
+  website: https://www.cshl.edu/research/cancer/flow-cytometry/
+  contacts: []
+  on_hub: false
+- id: functional-genomics
+  name: Functional Genomics
+  kind: core
+  description: Genome-wide functional studies of gene activity.
+  website: https://www.cshl.edu/research/cancer/functional-genomics/
+  contacts: []
+  on_hub: false
+- id: machine-shop
+  name: Machine Shop
+  kind: core
+  description: Custom fabrication and machining of research equipment and parts.
+  website: https://www.cshl.edu/research/core-facilities/machine-shop/
+  contacts: []
+  on_hub: false
+- id: mapseq-barseq
+  name: MAPseq/BARseq
+  kind: core
+  description: Barcode-based sequencing methods for mapping neural connections.
+  website: https://www.cshl.edu/research/core-facilities/mapseq/
+  contacts: []
+  on_hub: false
+- id: mass-spec
+  name: Mass Spectrometry
+  kind: core
+  description: Protein and small-molecule analysis by mass spectrometry.
+  website: https://www.cshl.edu/research/cancer/mass-spectrometry-facility/
+  contacts: []
+  on_hub: false
+- id: microscopy
+  name: Microscopy
+  kind: core
+  description: Light and electron microscopy instruments and support.
+  website: https://www.cshl.edu/research/cancer/microscopy/
+  contacts: []
+  on_hub: false
+- id: neuroimaging-behavior
+  name: Neuroimaging and Behavior
+  kind: core
+  description: Neuroimaging and behavioral testing.
+  website: https://www.cshl.edu/research/core-facilities/neuroimaging-and-behavior/
+  contacts: []
+  on_hub: false
+- id: organoid
+  name: Organoid
+  kind: core
+  description: Culture and study of three-dimensional organoid models.
+  website: https://www.cshl.edu/research/cancer/organoid/
+  contacts: []
+  on_hub: false
+- id: plant-genetics-farms
+  name: Plant Genetics and Farms
+  kind: core
+  description: Plant genetics research support and cultivation.
+  website: https://www.cshl.edu/research/core-facilities/plant-genetics-and-farms/
+  contacts: []
+  on_hub: false
+- id: sequencing
+  name: Sequencing Technologies and Analysis
+  kind: core
+  description: DNA and RNA sequencing services and analysis.
+  website: https://www.cshl.edu/research/cancer/sequencing-technologies-and-analysis/
+  contacts: []
+  on_hub: false
+- id: single-cell
+  name: Single-Cell Biology
+  kind: core
+  description: Analysis of individual cells in biological samples.
+  website: https://www.cshl.edu/research/cancer/single-cell-biology/
+  contacts: []
+  on_hub: false
+- id: tissue-culture
+  name: Tissue Culture
+  kind: core
+  description: Growth and maintenance of cells in culture.
+  website: https://www.cshl.edu/research/core-facilities/tissue-culture/
+  contacts: []
+  on_hub: false

@@ -1,3 +1,10 @@
+---
+title: 'How BSR runs analyses: CodeSpringApp and CodeSpringLab'
+source: bsr
+updated: '2026-11-18'
+scope: public
+---
+
 # How BSR runs analyses: CodeSpringApp and CodeSpringLab
 
 BSR's standard pipelines are **CodeSpringLab** (James Rouse's analysis scripts: one Slurm wrapper
