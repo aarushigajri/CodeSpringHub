@@ -135,6 +135,7 @@ def test_server_lists_enabled_tools():
     tools = asyncio.run(server.list_tools())
     assert [t.name for t in tools] == [
         "hub_help",
+        "hub_open",
         "kb_search",
         "kb_read",
         "kb_cores",

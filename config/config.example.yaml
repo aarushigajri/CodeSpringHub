@@ -47,6 +47,13 @@ logging:
   app_retention_days: 90
   audit_retention_days: 365
 
+# H4: each person's portal on the cluster (host_mode cluster), or the VM's address (host_mode vm).
+portal:
+  port_base: 41000                  # portal port = port_base + uid % 20000 (clear of CodeSpringApp's 20000-40098)
+  ssh_host: ""                      # host laptops SSH to for the tunnel; empty = login_node
+  public_url: ""                    # vm only, e.g. https://bsr.cshl.edu
+  data_roots: []                    # folders the Data page may browse besides home, e.g. [/grid/mylab]
+
 # I5: switch tools off on an install (unfinished tools stay hidden from pilot users).
 # A tool missing from this list is on.
 flags: {}

@@ -38,6 +38,12 @@ DEFAULTS: dict[str, Any] = {
     "limits": {"max_reply_chars": 20000, "max_table_rows": 50, "max_read_lines": 2000, "max_files": 200},
     "timeouts": {"plan_ttl_seconds": 7200, "link_ttl_seconds": 900},
     "logging": {"app_retention_days": 90, "audit_retention_days": 365},
+    "portal": {
+        "port_base": 41000,
+        "ssh_host": "",
+        "public_url": "",
+        "data_roots": [],
+    },
     "flags": {},
 }
 
@@ -71,6 +77,10 @@ class Settings:
     link_ttl_seconds: int
     app_retention_days: int
     audit_retention_days: int
+    portal_port_base: int = 41000
+    portal_ssh_host: str = ""
+    portal_public_url: str = ""
+    data_roots: tuple[Path, ...] = ()
     flags: Mapping[str, bool] = field(default_factory=dict)
 
     def tool_enabled(self, name: str) -> bool:
@@ -180,6 +190,17 @@ def load_settings(
     if not isinstance(flags, dict) or not all(isinstance(v, bool) for v in flags.values()):
         raise ConfigError("flags must map tool names to true or false")
 
+    portal = data["portal"]
+    roots = portal["data_roots"]
+    if isinstance(roots, str):
+        roots = [r for r in roots.split(",") if r.strip()]
+    if not isinstance(roots, list) or not all(isinstance(r, str) for r in roots):
+        raise ConfigError("portal.data_roots must be a list of folders")
+    if not all(Path(r.strip()).expanduser().is_absolute() for r in roots):
+        raise ConfigError("portal.data_roots must be absolute folders")
+    if not isinstance(portal["port_base"], int) or not 1024 <= portal["port_base"] <= 45000:
+        raise ConfigError("portal.port_base must be a whole number from 1024 to 45000")
+
     paths = data["paths"]
     return Settings(
         install_root=root,
@@ -197,6 +218,10 @@ def load_settings(
         link_ttl_seconds=data["timeouts"]["link_ttl_seconds"],
         app_retention_days=data["logging"]["app_retention_days"],
         audit_retention_days=data["logging"]["audit_retention_days"],
+        portal_port_base=portal["port_base"],
+        portal_ssh_host=str(portal["ssh_host"] or data["login_node"]),
+        portal_public_url=str(portal["public_url"]).rstrip("/"),
+        data_roots=tuple(Path(r.strip()).expanduser() for r in roots),
         flags=dict(flags),
     )
 

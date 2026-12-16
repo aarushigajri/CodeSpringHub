@@ -123,7 +123,8 @@ def test_cli_register_and_list(cfg, tmp_path, capsys):
 def test_list_empty_gives_register_hint(cfg):
     r = data_list()
     assert r["ok"] and r["data"]["total"] == 0
-    assert "codespringhub-data register" in r["say"]
+    assert "portal's data page" in r["say"]
+    assert r["next"][0]["tool"] == "hub_open"
 
 
 def test_list_and_filters(cfg, card):
@@ -260,9 +261,18 @@ def test_sensitive_gives_summaries_only(cfg, card):
 # ---- data_register ------------------------------------------------------------------------------
 
 
-def test_register_start_gives_interim_command(cfg):
+def test_register_start_points_to_portal(cfg):
     r = data_register(action="start")
-    assert r["ok"] and "codespringhub-data register" in r["say"]
+    assert r["ok"] and r["data"]["portal_ready"] is True
+    assert r["next"][0]["tool"] == "hub_open"
+
+
+def test_register_start_without_portal_gives_command(cfg, monkeypatch):
+    from codespringhub.tools import registry
+
+    monkeypatch.delitem(registry.REGISTRY, "hub_open")
+    r = data_register(action="start")
+    assert r["data"]["portal_ready"] is False and "codespringhub-data register" in r["say"]
 
 
 def test_update_needs_a_yes(cfg, card):

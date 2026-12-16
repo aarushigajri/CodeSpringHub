@@ -218,8 +218,15 @@ def data_register(
         )
 
     if action == "start":
-        say = _register_hint()
-        return ok({"portal_ready": False}, say=say)
+        if "hub_open" in REGISTRY:
+            return ok(
+                {"portal_ready": True},
+                say="You register a folder yourself on the portal's data page (a folder picker, then a short card).",
+                next=[
+                    {"tool": "hub_open", "why": 'hub_open(target="hub", page="data") to open the data page'}
+                ],
+            )
+        return ok({"portal_ready": False}, say=_register_hint())
     if action != "update":
         raise InvalidInput("action must be start or update (or give a plan_id to confirm).")
     if not id:

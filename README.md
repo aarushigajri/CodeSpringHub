@@ -15,7 +15,10 @@ src/codespringhub/
   core/        settings, identity, reply envelope, errors, IDs, logs, first-use setup
   services/    the real work, shared by the tools and the portal
   tools/       what Claude sees: one module per category (hub_, kb_, my_, data_, run_, infer_)
+  portal/      the portal's web server: sign-in, JSON API, the built pages (CodeSpringApp is linked, not served)
+  portal_launch.py  open_portal(): the call `codespring hub` (James's launcher) makes
   server.py    the MCP server (stdio)
+portal/                      the portal's pages (React, TypeScript, Vite); built into portal/dist
 config/config.example.yaml   copy to config/config.yaml in each install
 knowledge/                   BSR's and the core facilities' pages (lab knowledge never goes to GitHub)
 tests/
@@ -33,7 +36,12 @@ uv run pytest           # tests
 uv run ruff check && uv run ruff format --check && uv run mypy
 uv run pre-commit install   # once per clone: the same checks before every commit
 uv run codespringhub --list-tools
+scripts/build-portal.sh     # the portal's pages (needs Node 20+; loads nodejs/22.21.0 if needed)
 ```
+
+The portal runs per person on the login node (127.0.0.1 only), started by `hub_open`, which hands
+out one-time links. To work on the pages, run a portal and `PORTAL_PORT=<its port> npm run dev` in
+`portal/`.
 
 ## Installs
 

@@ -31,9 +31,31 @@ All notable changes, newest first. Versions follow semantic versioning (decision
   unapproved models and warns when the dataset's organism or assay is outside the intended use;
   run_outputs labels results as predictions and repeats the caution. run_catalog leaves models out.
   The proposed model card layout is in docs/model-card.md, to agree with James.
+- Portal (H1-H6): each person's own web portal on the login node (127.0.0.1, one port), started by
+  the new hub_open tool or by James's launcher (`codespring hub`, which calls
+  codespringhub.portal_launch.open_portal, the same call as v1). Links work once and expire after 15
+  minutes; the ticket travels in the #fragment and is stored only as a hash. Sign-in swaps it for an
+  HttpOnly, SameSite=Strict session cookie; the server checks the Host header and needs an X-CSH
+  header on every change. Pages follow the agreed mockup: Home is the "Your hub" node map (you in the
+  middle, Datasets, Runs, Documents, Pipelines, Knowledge and Connection around you, a details panel
+  with an action and "Ask Claude about this"); My space (context page editor with conflict check,
+  earlier versions kept; document upload); Data (datasets, card editing, register with a folder
+  picker over home plus portal.data_roots); Runs (view only: progress and logs); Pipelines;
+  Knowledge (search, core facilities); Activity; Settings (connection checks). Dark and light
+  themes; the map becomes a list at phone width. Reading goes through the same tools Claude uses
+  (logged with hub.channel "portal"); portal changes are logged as portal actions with allowlisted
+  fields only. No access log.
+- CodeSpringApp stays separate: the launcher opens it (`codespring app`, or `codespring both` with the
+  portal). The Hub never starts, stops or serves it; it only finds the running App and links to a
+  run's results in it (the App project csp registered for that run). hub_open(target="app"), or a
+  run's results, gives that link when the App is running and the launcher command otherwise.
+  The "App" switch in the portal opens the App's own tab.
+- data_register(action="start") and data_list now point to the portal's data page.
+- New packages: fastapi (Python; httpx for tests only); react, react-dom, marked, dompurify, vite,
+  @vitejs/plugin-react, typescript (portal, pinned in portal/package-lock.json).
 - Runs are linked to their dataset, so data_describe lists them.
 - Replies that are over the size limit keep one-item lists and shrink what is inside them.
-- codespringhub-data: register a data folder from the shell until the portal's folder picker exists.
+- codespringhub-data: register a data folder from the shell (admin fallback; people use the portal).
 - New package: openpyxl.
 - core/plans: plan-then-yes store for anything that changes things (D6); plans expire after 2 hours
   and are refused if the target changed since the preview.
