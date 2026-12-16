@@ -55,7 +55,7 @@ def test_windows_runs_ssh_directly(cfg, user):
     assert f"{user}@bamdev2" in out["server"]["args"]
     # The preference line the launcher copies and adds to Claude Code's CLAUDE.md under its marker.
     assert "BSR Agent connector first" in out["preference"] and "\n" not in out["preference"]
-    assert out["preference_marker"].startswith("<!--") and "personal preferences" in out["preference_where"]
+    assert out["preference_marker"].startswith("<!--") and '"Instructions"' in out["preference_where"]
 
 
 @pytest.mark.parametrize(("host", "laptop"), [("bamdev1", "linux"), ("-oProxyCommand=x", "mac"), ("", "mac")])

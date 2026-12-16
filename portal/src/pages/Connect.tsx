@@ -84,19 +84,19 @@ export function Connect({ reloadMe }: { reloadMe: () => void }) {
                   <p className="muted">In Terminal (Mac) or Git Bash (Windows):</p>
                   <Copyable text={c.launcher_command} label="the command" />
                   <p className="small muted">
-                    It sets up sign-in to the cluster without a password, adds <strong>{c.connector}</strong> to Claude Desktop, copies the line for
+                    It sets up sign-in to the cluster without a password, adds <strong>{c.connector}</strong> to Claude Desktop, copies the instruction for
                     the next step, and opens this page.
                   </p>
                 </div>
               </li>
               <li>
                 <div>
-                  <h3>Paste the preference line</h3>
+                  <h3>Add the instruction for Claude</h3>
                   <p className="muted">
                     {c.preference_where}. The launcher already copied it; you can also copy it here. It tells Claude to use {c.connector} first for
                     science questions.
                   </p>
-                  <Copyable text={c.preference} block label="the preference line" />
+                  <Copyable text={c.preference} block label="the instruction" />
                 </div>
               </li>
               <li>
@@ -138,13 +138,13 @@ export function Connect({ reloadMe }: { reloadMe: () => void }) {
               </li>
               <li>
                 <span>
-                  If you use Claude Code, the preference line in <code>~/.claude/CLAUDE.md</code>, added once and marked so a re-run updates it.
+                  If you use Claude Code, the same instruction in <code>~/.claude/CLAUDE.md</code>, added once and marked so a re-run updates it.
                   Nothing else in that file changes.
                 </span>
               </li>
             </ul>
             <p className="small muted">
-              To undo: remove {c.connector} in Claude Desktop (Settings, Developer, Edit Config) and delete the line from your preferences.
+              To undo: remove {c.connector} in Claude Desktop (Settings, Developer, Edit Config) and delete the line from your Instructions (Settings, Your Claude).
             </p>
           </section>
 
@@ -154,7 +154,7 @@ export function Connect({ reloadMe }: { reloadMe: () => void }) {
               <summary>Claude Desktop without the launcher</summary>
               <p className="small muted">
                 Needs SSH sign-in to <code>{c.host}</code> without a password (an SSH key) already working. Add this in Settings, Developer, Edit
-                Config (<code>claude_desktop_config.json</code>), restart Claude Desktop, and paste the preference line as in step 3.
+                Config (<code>claude_desktop_config.json</code>), restart Claude Desktop, and add the instruction as in step 3.
               </p>
               <Copyable text={c.desktop_json} block label="the Claude Desktop settings" />
             </details>
@@ -165,7 +165,7 @@ export function Connect({ reloadMe }: { reloadMe: () => void }) {
               <p className="small muted">On the cluster itself:</p>
               <Copyable text={c.claude_code_cluster} label="the cluster command" />
               <p className="small muted">
-                Then add the preference line to <code>~/.claude/CLAUDE.md</code> on that machine (the launcher does this on your laptop).
+                Then add the instruction to <code>~/.claude/CLAUDE.md</code> on that machine (the launcher does this on your laptop).
               </p>
             </details>
             <p className="small muted" style={{ marginTop: 14 }}>

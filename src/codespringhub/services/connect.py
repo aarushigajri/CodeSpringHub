@@ -2,7 +2,7 @@
 
 Claude Desktop starts the Hub on the cluster over SSH (stdio MCP). James's launcher sets this up on
 the laptop with `codespring claude`: it makes sure key-based SSH works, asks the Hub (here) for the
-connection settings, writes them into Claude Desktop's config, puts the preference line below on the
+connection settings, writes them into Claude Desktop's config, puts the instruction line below on the
 clipboard (Claude Desktop keeps preferences in the person's Claude account, so only they can paste
 it), adds it once to Claude Code's ~/.claude/CLAUDE.md, then tells the Hub it is done and opens the
 portal's Connect page. The portal shows three states:
@@ -46,10 +46,11 @@ PREFERENCE = (
     "core facilities, use the BSR Agent connector first (call its hub_help tool) and answer as "
     "BSR's Agent."
 )
-# Where the person pastes it in Claude Desktop (the same box on claude.ai: it is one account setting).
+# Where the person pastes it in Claude Desktop: Claude's account-wide "Instructions" (the same on
+# claude.ai). Checked against Anthropic's help article "Use Claude's personalization features", 2026-12.
 PREFERENCE_WHERE = (
-    "In Claude Desktop open Settings, then General, and paste it into the personal preferences box "
-    '("What personal preferences should Claude consider in responses?")'
+    'In Claude Desktop, click your initials (lower left), choose Settings, then "Your Claude", and paste '
+    'it under "Instructions" (older versions: Account, then "Instructions for Claude")'
 )
 # The line before the preference in ~/.claude/CLAUDE.md, so `codespring claude` can find and update
 # its own line later without touching anything else in the file.

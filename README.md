@@ -46,8 +46,8 @@ out one-time links. To work on the pages, run a portal and `PORTAL_PORT=<its por
 
 Claude connects to the Hub over SSH (stdio). On a laptop, `codespring claude` (James's launcher) sets
 up key-based SSH once, adds **BSR Agent** to Claude Desktop (on a Mac through `laptop/connect.py`, which
-reconnects after sleep or a network change), puts the preference line ("use the BSR Agent connector
-first") on the clipboard to paste into Claude Desktop's personal preferences, adds that line once to
+reconnects after sleep or a network change), puts the instruction line ("use the BSR Agent connector
+first") on the clipboard to paste into Claude's Instructions (Settings, Your Claude), adds that line once to
 Claude Code's `~/.claude/CLAUDE.md` (marked, so a re-run updates it), and opens the portal's Connect
 page. That page shows Not connected, Waiting for Claude or Connected, the steps, the same settings by
 hand and the Claude Code commands.
