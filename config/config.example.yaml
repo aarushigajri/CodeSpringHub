@@ -1,0 +1,52 @@
+# CodeSpringHub v2 settings (decision B5).
+#
+# Copy to config/config.yaml in each install (v2-dev, v2, later the VM) and edit there.
+# Any value can be overridden by an environment variable: CSH_ plus the key path in capitals,
+# with "__" between levels. Examples:
+#   CSH_HOST_MODE=vm
+#   CSH_LIMITS__MAX_REPLY_CHARS=10000
+#   CSH_FLAGS__RUN_SUBMIT=false
+# Secrets never go here: put them in the file named by secrets_file (readable by the admins only).
+
+# C5: where the Hub runs. cluster = per-person portal on the cluster with one-time links;
+# vm = one portal behind CSHL sign-in. Only portal address, links and paths depend on it.
+host_mode: cluster
+
+# C4: the login node people's Claude connects to over SSH.
+login_node: bamdev1
+
+# Deployment name shown in logs (dev, pilot, prod).
+environment: dev
+
+# Paths. Relative paths are taken from the install folder.
+paths:
+  var_dir: var                      # F2: BSR's space (logs, per-person space, indexes, plans)
+  knowledge_dir: knowledge          # F7: Markdown pages with front matter
+  csp_bin: /grid/bsr/data/data/bsr_readable_data/pipelines/current/bin/csp
+  secrets_file: ""                  # e.g. /grid/.../CodeSpringHub-secrets/v2-dev.yaml
+
+# F1: each person's folders, in their own home.
+user_space:
+  visible_dir: ~/CodeSpring         # notes and documents people see and edit
+  hidden_dir: ~/.codespring         # settings and keys (csp already reads this)
+
+# D5: size limits for one tool reply.
+limits:
+  max_reply_chars: 20000
+  max_table_rows: 50
+  max_read_lines: 2000
+  max_files: 200
+
+# D6: how long a shown plan can be confirmed; C/hub_open: one-time link lifetime.
+timeouts:
+  plan_ttl_seconds: 7200
+  link_ttl_seconds: 900
+
+# G1-G6: logging.
+logging:
+  app_retention_days: 90
+  audit_retention_days: 365
+
+# I5: switch tools off on an install (unfinished tools stay hidden from pilot users).
+# A tool missing from this list is on.
+flags: {}

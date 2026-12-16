@@ -1,13 +1,20 @@
-# Conda environment (rebuild from environment.yml)
-env/
-# Runtime state: SQLite index, audit log, review tickets
+# Python environment, built by uv from uv.lock (B4)
+.venv/
+# Runtime state: logs, per-person space, search indexes, plans (F2, G2)
 var/
+# The install's own settings: config/config.example.yaml is the tracked template (B5)
+config/config.yaml
 # Secrets never go in this folder (it is group-readable)
 *.secret
 .env
+secrets/
 __pycache__/
 *.egg-info/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+.claude/
 
 # Lab knowledge never goes to GitHub: only BSR's own knowledge and the workflow list do.
 # Each pilot lab keeps its history in its own repository inside knowledge/<lab>/ (on /grid only).
