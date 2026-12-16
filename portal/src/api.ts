@@ -129,10 +129,24 @@ export type Claude = {
   host: string;
   desktop_json: string;
   claude_code_laptop: string;
-  claude_code_cluster: string;
   preference: string;
   preference_where: string;
   notice: string;
+};
+export type ClusterClaude = {
+  state: "set_up" | "update" | "not_set_up" | "unreadable";
+  config: string;
+  last_used: string | null;
+  last_used_ago: string | null;
+};
+export type ClusterSetup = {
+  changed: boolean;
+  config: string;
+  backup: string | null;
+  removed: string[];
+  instruction_added: boolean;
+  connector: string;
+  status: ClusterClaude;
 };
 export type Event = {
   time: string;
@@ -184,7 +198,8 @@ export const api = {
   pipelines: () => call<{ pipelines: Pipeline[] }>("GET", "/api/pipelines"),
 
   activity: () => call<{ events: Event[] }>("GET", "/api/activity"),
-  connection: () => call<{ checks: Check[]; claude: Claude; checked: string }>("GET", "/api/connection"),
+  connection: () => call<{ checks: Check[]; claude: Claude; cluster: ClusterClaude; checked: string }>("GET", "/api/connection"),
+  setupCluster: () => call<ClusterSetup>("POST", "/api/connection/cluster", {}),
   app: (run_id?: string) =>
     call<{ link: string; started_now: boolean; command: string; launcher: string }>("GET", `/api/app${q({ run_id })}`),
 };

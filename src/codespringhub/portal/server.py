@@ -514,6 +514,20 @@ def create_app(cfg: Settings, user: str, *, dist: Path | None = None) -> FastAPI
                 }[claude["state"]],
             }
         )
+        cluster = connect.cluster_status(cfg, user)
+        cluster["last_used_ago"] = _ago(cluster["last_used"]) if cluster["last_used"] else None
+        checks.append(
+            {
+                "name": "Claude on the cluster",
+                "ok": cluster["state"] == "set_up",
+                "detail": {
+                    "set_up": "set up for Code sessions on the cluster",
+                    "update": "out of date; press Set up on the Connect page",
+                    "not_set_up": "not set up; press Set up on the Connect page",
+                    "unreadable": "your ~/.claude.json can't be read; tell BSR",
+                }[cluster["state"]],
+            }
+        )
         try:
             free = runs.free_bytes(Path(user_space.home_dir()))
             checks.append({"name": "Home folder", "ok": True, "detail": f"{data.human(free)} free"})
@@ -540,9 +554,22 @@ def create_app(cfg: Settings, user: str, *, dist: Path | None = None) -> FastAPI
             {
                 "checks": checks,
                 "claude": {**claude, **connect.manual(cfg, user)},
+                "cluster": cluster,
                 "checked": hublog.iso(hublog.utc_now()),
             }
         )
+
+    @app.post("/api/connection/cluster")
+    def connection_cluster(request: Request) -> JSONResponse:
+        """The Connect page's Set up button: connect Claude on the cluster to the Hub."""
+        need_session(request)
+        try:
+            done = connect.setup_cluster(cfg, user)
+        except HubError as e:
+            action("claude_cluster_setup", {}, e.code)
+            return _hub_error(e)
+        action("claude_cluster_setup", {"changed": done["changed"], "removed": len(done["removed"])})
+        return ok({**done, "status": connect.cluster_status(cfg, user)})
 
     # ---- CodeSpringApp (started if needed, opened with a one-time link) --------------------
 

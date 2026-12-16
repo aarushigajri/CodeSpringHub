@@ -26,6 +26,12 @@ TOPIC_CATEGORIES: dict[str, tuple[str, ...]] = {
     "account": ("account",),
 }
 
+CLUSTER_WARNING = {
+    "not_set_up": "Claude on the cluster (Code sessions over SSH, Claude Code on a login node) isn't set up to use BSR Agent yet.",
+    "update": "Claude on the cluster has an out-of-date BSR Agent setup.",
+    "unreadable": "Your Claude settings on the cluster (~/.claude.json) can't be read, so the Hub left them alone.",
+}
+
 TOPIC_SUMMARY: dict[str, str] = {
     "overview": "Ask about CSHL guidance and core facilities, your own notes, your data, and BSR's pipelines.",
     "knowledge": "Search BSR's guidance and core facility pages, and your own context page and documents.",
@@ -67,16 +73,38 @@ def hub_help(topic: Topic = "overview") -> dict[str, Any]:
     else:
         next_step = "Ask a question, or tell me about the data you want to analyse."
 
+    # Claude on the cluster reads the cluster's own settings. Only reported: the Hub changes them
+    # when the person asks (`codespring claude` or the Connect page's Set up button).
+    warnings: list[str] = []
+    cluster = connect.cluster_status(cfg, user)["state"]
+    if cluster != "set_up":
+        warnings.append(
+            CLUSTER_WARNING.get(cluster, CLUSTER_WARNING["not_set_up"])
+            + " Press Set up under Claude on the cluster on the portal's Connect page."
+        )
+        if "hub_open" in REGISTRY:
+            next_steps.append(
+                {
+                    "tool": "hub_open",
+                    "why": "open the Connect page (page=connect) to set up Claude on the cluster",
+                }
+            )
+
     data = {
         "user": user,
-        "setup": {"ok": True, "repaired": repaired, "context_page_empty": context_empty},
+        "setup": {
+            "ok": True,
+            "repaired": repaired,
+            "context_page_empty": context_empty,
+            "cluster_claude": cluster,
+        },
         "topic": topic,
         "summary": TOPIC_SUMMARY[topic],
         "tools": tools,
         "next_step": next_step,
         "contacts": bsr_contacts(cfg),
     }
-    return ok(data, say=next_step, next=next_steps)
+    return ok(data, say=next_step, next=next_steps, warnings=warnings)
 
 
 Target = Literal["hub", "app", "run"]

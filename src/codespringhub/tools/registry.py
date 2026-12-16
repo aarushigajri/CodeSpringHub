@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import functools
 import inspect
+import os
 import time
 import traceback
 from collections.abc import Callable
@@ -32,6 +33,9 @@ from ..core.ids import new_id
 SESSION_ID = new_id("ses")  # one stdio process = one Claude connection
 # Who made the call: "claude" over MCP, or "portal" when the person's own portal page calls a tool.
 CHANNEL: ContextVar[str] = ContextVar("hub_channel", default="claude")
+# Where that Claude runs: "cluster" when started by the cluster's own Claude settings (connect.py sets
+# CODESPRING_CLIENT there); unset for Claude on a laptop, which starts the Hub over SSH.
+CLIENT = os.environ.get("CODESPRING_CLIENT") or None
 
 
 @dataclass(frozen=True)
@@ -76,6 +80,7 @@ def _log_call(
         "enduser.id": user,
         "session.id": SESSION_ID,
         "hub.channel": CHANNEL.get(),
+        "hub.client": CLIENT if CHANNEL.get() == "claude" else None,
         "request.id": request_id,
         "gen_ai.tool.name": spec.name,
         "tool.category": spec.category,

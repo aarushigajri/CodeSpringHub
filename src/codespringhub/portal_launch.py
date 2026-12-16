@@ -9,8 +9,8 @@ tunnels that port from the laptop and opens the link. Switching the launcher fro
 changing only its HUB_ROOT and python path.
 
 `codespring claude` makes two more calls: claude_config (the Claude Desktop settings to write on the
-laptop) and, once they are written, claude_done (remember the setup, then a link to Settings,
-where the Connect Claude card shows whether Claude has connected).
+laptop) and, once they are written, claude_done (remember the setup, connect Claude on the cluster
+too, then a link to the Connect page, which shows whether Claude has connected).
 """
 
 from __future__ import annotations
@@ -60,13 +60,21 @@ def claude_config(host: str, laptop: str, user: str | None = None) -> dict[str, 
 
 
 def claude_done(host: str, laptop: str, user: str | None = None) -> dict[str, Any]:
-    """Claude Desktop is set up on the laptop: remember it and open the portal's Connect page."""
+    """Claude Desktop is set up on the laptop: remember it, set up Claude on the cluster as well
+    (Code sessions over SSH run there and read the cluster's settings, not the laptop's), and open
+    the portal's Connect page. A cluster problem never undoes the laptop setup: the page shows it."""
     cfg = settings()
     me = _me(user, "claude_done")
     user_space.ensure(cfg, me)
     connect.record_setup(cfg, me, host, laptop)
-    _launcher_event(cfg, me, "claude_setup", {"laptop": laptop})
-    return open_portal(me, page="connect")
+    try:
+        cluster = "changed" if connect.setup_cluster(cfg, me)["changed"] else "already set up"
+    except Exception as exc:  # noqa: BLE001 - reported on the Connect page, never fatal here
+        cluster = f"failed: {exc}"
+    _launcher_event(cfg, me, "claude_setup", {"laptop": laptop, "cluster": cluster})
+    out = open_portal(me, page="connect")
+    out["cluster"] = cluster
+    return out
 
 
 def open_portal(user: str | None = None, page: str = "home") -> dict[str, Any]:

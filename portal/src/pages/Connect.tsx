@@ -1,6 +1,8 @@
 // Connect: is Claude using the Hub, and the steps to connect it (`codespring claude` does most of them).
 
-import { api } from "../api";
+import { useState } from "react";
+import { ApiError, api } from "../api";
+import type { ClusterClaude, ClusterSetup } from "../api";
 import { Copyable, TRY_PROMPT, claudeHeadline } from "../connect";
 import { Status, useCopy, useLoad } from "../ui";
 
@@ -9,6 +11,7 @@ const LAUNCHER = "https://github.com/jamesrouse1/CodeSpringLauncher";
 export function Connect({ reloadMe }: { reloadMe: () => void }) {
   const r = useLoad(api.connection);
   const c = r.data?.claude;
+  const cluster = r.data?.cluster;
   const tryIt = useCopy();
   const head = c ? claudeHeadline(c) : null;
   const check = () => {
@@ -61,6 +64,8 @@ export function Connect({ reloadMe }: { reloadMe: () => void }) {
           </div>
         ) : null}
       </section>
+
+      {cluster ? <ClusterCard cluster={cluster} connector={c?.connector ?? "BSR Agent"} onDone={check} /> : null}
 
       {c ? (
         <>
@@ -142,6 +147,12 @@ export function Connect({ reloadMe }: { reloadMe: () => void }) {
                   Nothing else in that file changes.
                 </span>
               </li>
+              <li>
+                <span>
+                  On the cluster, in your home folder: the <strong>{c.connector}</strong> entry in <code>~/.claude.json</code> and the same instruction
+                  in <code>~/.claude/CLAUDE.md</code>, so Claude on the cluster can use the Hub too (see Claude on the cluster above).
+                </span>
+              </li>
             </ul>
             <p className="small muted">
               To undo: remove {c.connector} in Claude Desktop (Settings, Developer, Edit Config) and delete the line from your Instructions (Settings, Your Claude).
@@ -162,10 +173,9 @@ export function Connect({ reloadMe }: { reloadMe: () => void }) {
               <summary>Claude Code</summary>
               <p className="small muted">On your laptop (needs the same SSH key):</p>
               <Copyable text={c.claude_code_laptop} label="the laptop command" />
-              <p className="small muted">On the cluster itself:</p>
-              <Copyable text={c.claude_code_cluster} label="the cluster command" />
               <p className="small muted">
-                Then add the instruction to <code>~/.claude/CLAUDE.md</code> on that machine (the launcher does this on your laptop).
+                Then add the instruction to <code>~/.claude/CLAUDE.md</code> on your laptop (the launcher does this for you). On the cluster itself,
+                use the Set up button under Claude on the cluster.
               </p>
             </details>
             <p className="small muted" style={{ marginTop: 14 }}>
@@ -183,5 +193,82 @@ export function Connect({ reloadMe }: { reloadMe: () => void }) {
         </>
       ) : null}
     </div>
+  );
+}
+
+const CLUSTER_HEAD: Record<ClusterClaude["state"], { tone: "ok" | "warn"; text: string }> = {
+  set_up: { tone: "ok", text: "Set up" },
+  update: { tone: "warn", text: "Out of date" },
+  not_set_up: { tone: "warn", text: "Not set up yet" },
+  unreadable: { tone: "warn", text: "Can't read your Claude settings on the cluster" },
+};
+
+/** Claude on the cluster: Claude Desktop's Code sessions over SSH, and Claude Code on a login node.
+ * They read the cluster's own settings, not the laptop's, so they need their own BSR Agent entry. */
+function ClusterCard({ cluster, connector, onDone }: { cluster: ClusterClaude; connector: string; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<ClusterSetup | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const head = CLUSTER_HEAD[cluster.state];
+  const run = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      setDone((await api.setupCluster()).data);
+      onDone();
+    } catch (e) {
+      setErr(e instanceof ApiError ? `${e.error.message} ${e.error.fix ?? ""}` : "Couldn't set it up. Try again, or tell BSR.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="card" aria-labelledby="cluster-title" style={{ marginTop: 28 }}>
+      <div className="frame-head" style={{ marginBottom: 0 }}>
+        <h2 id="cluster-title" style={{ margin: 0 }}>
+          Claude on the cluster
+        </h2>
+        {cluster.state === "update" || cluster.state === "not_set_up" ? (
+          <button className="btn small primary" onClick={run} disabled={busy}>
+            {busy ? "Setting up…" : cluster.state === "update" ? "Update" : "Set up"}
+          </button>
+        ) : null}
+      </div>
+      <div className="status-line" style={{ marginTop: 10 }}>
+        <span className={`dot ${head.tone}`} aria-hidden="true" />
+        <strong>
+          {head.text}
+          {cluster.state === "set_up" && cluster.last_used_ago ? ` · last used the Hub ${cluster.last_used_ago}` : ""}
+        </strong>
+      </div>
+      <p className="muted">
+        Code sessions in Claude Desktop that run on the cluster, and Claude Code on a login node, use your settings on the cluster, not your
+        laptop's. Set up adds <strong>{connector}</strong> there and the same instruction for Claude. <code>codespring claude</code> does this for
+        you too.
+      </p>
+      {cluster.state === "unreadable" ? (
+        <p className="small muted">
+          <code>{cluster.config}</code> isn't valid JSON, so the Hub left it alone. Open a Claude Code session on the cluster once, or tell BSR.
+        </p>
+      ) : null}
+      {done ? (
+        <p className="small muted" role="status">
+          {done.changed ? "Done." : "Already set up; nothing changed."} Start a new Code session (sessions already open keep their old
+          settings).
+          {done.backup ? (
+            <>
+              {" "}
+              Your previous settings are saved in <code>{done.backup}</code>.
+            </>
+          ) : null}
+          {done.removed.length ? ` Removed older entries: ${done.removed.join(", ")}.` : ""}
+        </p>
+      ) : null}
+      {err ? (
+        <p className="small" role="alert">
+          {err}
+        </p>
+      ) : null}
+    </section>
   );
 }
