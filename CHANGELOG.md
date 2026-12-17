@@ -74,6 +74,12 @@ All notable changes, newest first. Versions follow semantic versioning (decision
   apart from "BSR defaults (unchanged)", and ends "Start it, or tell me what to change." Answers to
   `remember` questions are kept in the person's own ~/.codespring/run-answers.json (0600), never in
   BSR's space.
+- Clickable run questions: run_questions also returns `data.ask`, the questions as rounds of up to 3,
+  each with 2 to 4 options and the suggested one first, so a chat with a multiple-choice tool
+  (AskUserQuestion in Claude Code, ask_user_input in Claude) asks them as choices to click instead of
+  a numbered list. A question with nothing to choose between is told (`settled`), one with no options
+  is asked in words (`type_in`); `say` stays as the fallback. Question files may set a short `header`
+  and `picks` (options to offer first); bsr-rnaseq.yaml picks Hallmark, GO BP and Reactome for GSEA.
 - Connect page (/connect) replaces the Settings card: status, the five steps, what changes on the
   laptop, other ways (by hand, Claude Code), privacy. claude_done now opens it. claude_config also
   returns the preference line, where to paste it and a marker; the launcher copies the line to the

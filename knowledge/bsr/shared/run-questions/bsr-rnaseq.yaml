@@ -17,6 +17,8 @@
 #               {value: x}     a fixed value; add `say: ...` to word it for the person
 #   when      ask only once this other question has an answer
 #   required  no plan is made without an answer
+#   header    a 12-character tag for the question when the chat shows clickable choices
+#   picks     options to offer first when the chat shows clickable choices (at most 4 are shown)
 #   remember  next time, suggest the person's last answer (kept privately in their ~/.codespring)
 # `see` lists Knowledge pages that explain the choices.
 
@@ -31,6 +33,7 @@ questions:
     required: true
   - id: genome
     label: Reference genome
+    header: Genome
     ask: Which reference genome should we align to?
     suggest: organism
     required: true
@@ -51,16 +54,20 @@ questions:
     when: deseq2_column
   - id: deseq2_covariates
     label: Also account for
+    header: Covariates
     ask: Is there anything else to account for, such as batch or sex? Only columns in the sample sheet can be used.
     when: deseq2_column
   - id: gsea_sets
     label: Pathway analysis (GSEA)
+    header: GSEA
     ask: Should we run pathway analysis (GSEA) on the results? If so, which gene-set libraries (up to 6)?
     suggest: default
     when: deseq2_column
+    picks: [MSigDB_Hallmark_2020, GO_Biological_Process_2025, Reactome_Pathways_2024]
     remember: true
   - id: quantifiers
     label: Extra quantifiers
+    header: Quantifiers
     ask: Do you also want the optional RSEM or Kallisto quantifiers?
     suggest: default
     remember: true
