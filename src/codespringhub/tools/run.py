@@ -156,6 +156,7 @@ def _ask(
     qs = questions.build(cfg, user, m, card)
     token = plans.create(cfg, user, "run_questions", {"pipeline": pipeline, "dataset_id": dataset_id}, "")
     qs["questions_id"] = token.id
+    qs["ask"] = questions.picker(qs)
     return ok(
         qs,
         say=questions.say(qs),
@@ -163,7 +164,8 @@ def _ask(
             {
                 "tool": "run_plan",
                 "why": "after the person answers (or says yes to the suggestions): "
-                f"run_plan(..., questions_id={token.id!r}) with their answers. Don't plan before they reply.",
+                f"run_plan(..., questions_id={token.id!r}) with their answers. Don't plan before they reply. "
+                "Ask with clickable choices if you can (data.ask.how).",
             }
         ],
         refs=[r for r in (pipeline, dataset_id, *qs["see"]) if r],
@@ -174,8 +176,8 @@ def _ask(
     category="run",
     purpose="The choices to ask the person before planning a run (project name, genome, what to compare, "
     "extras, run mode), each with a suggested answer and where it came from. Changes nothing.",
-    use_when="once the pipeline and dataset are known, before run_plan. Show `say` and wait for the "
-    "person's answers; ask them all together.",
+    use_when="once the pipeline and dataset are known, before run_plan. Ask with clickable choices "
+    "(data.ask) if your chat has a multiple-choice tool, otherwise show `say`; wait for the answers.",
     not_for="planning the run itself (run_plan, with the questions_id and the answers).",
     example='run_questions(pipeline="bsr/rnaseq", dataset_id="ds:jdoe/ppard-cd8")',
     log_args=("pipeline", "dataset_id"),

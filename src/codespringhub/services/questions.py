@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -275,6 +276,10 @@ def build(cfg: Settings, user: str, m: dict[str, Any], card: data.Card | None) -
         }
         if q.get("when"):
             item["when"] = str(q["when"])
+        if q.get("header"):
+            item["header"] = str(q["header"])[:12]
+        if isinstance(q.get("picks"), list):
+            item["picks"] = list(q["picks"])
         if decl.get("help"):
             item["help"] = " ".join(str(decl["help"]).split())
         if decl.get("type"):
@@ -371,6 +376,139 @@ def say(qs: dict[str, Any]) -> str:
             "for example WT or KO?"
         )
     return "\n".join(lines)
+
+
+# ---- the questions as clickable choices --------------------------------------------------------
+
+PER_ROUND = 3  # questions per round: fits Claude Code's AskUserQuestion and claude.ai's picker
+MAX_OPTIONS = 4  # options per question (the chat adds its own "Other" for typing an answer)
+HOW = (
+    "If you have a tool that shows the person clickable multiple-choice questions (such as AskUserQuestion "
+    "or ask_user_input), ask with it instead of showing `say`. First tell the person in a sentence or two "
+    "what will run on which data, and list `settled` as already decided. Then make one call per round in "
+    "`rounds` (ask `type_in` first, in plain words, since later rounds may depend on it), using each question's header, question, multi_select and options as given (the suggested "
+    "option is first). Map each picked label back to its option's `value`; a typed answer is used as "
+    "given. Skip a question whose `when` question was answered with nothing, and adapt later options if "
+    "an earlier answer changes them (another column to compare means other groups). Without such a tool, show `say` word for word."
+)
+
+
+def _short(label: str, most: int = 12) -> str:
+    """A chip-sized header: whole words that fit, else the first word cut."""
+    out = ""
+    for w in label.split():
+        if len((out + " " + w).strip()) > most:
+            break
+        out = (out + " " + w).strip()
+    return out or label[:most]
+
+
+def _word(v: Any, q: dict[str, Any], ref: str | None) -> str | None:
+    """How to say one option, where `show` alone wouldn't say it well."""
+    if q["id"] == "deseq2_column" and v == "":
+        return "Skip differential expression"
+    if q["id"] == "deseq2_comparisons" and isinstance(v, list):
+        return (
+            f"only {', '.join(v)} vs {ref or 'the control'}" if v else "every other group against the control"
+        )
+    if q.get("suggested_say") and v == q.get("suggested"):
+        return str(q["suggested_say"])
+    return None
+
+
+def _option(value: Any, q: dict[str, Any], say_as: str | None = None) -> dict[str, Any]:
+    label = say_as or show(value)
+    opt: dict[str, Any] = {"label": label, "value": value}
+    sugg = q.get("suggested")
+    if "suggested" in q and (value == sugg or (isinstance(sugg, list) and sugg and value in sugg)):
+        opt["label"] = label + " (suggested)"
+        if q.get("suggested_from"):
+            opt["description"] = "Suggested from " + q["suggested_from"]
+    return opt
+
+
+def _values(q: dict[str, Any], qs: dict[str, Any], group_col: str | None) -> tuple[list[Any], bool]:
+    """(candidate answers, more than one may be picked) for one question."""
+    qid, choices, kind = q["id"], q.get("choices"), q.get("type")
+    groups = qs["group_columns"]
+    if qid == "run_mode":
+        return list(RUN_MODES), False
+    if qid == "deseq2_column":
+        return [*groups, ""], False  # "" = skip differential expression
+    if qid == "deseq2_reference":
+        return list(groups.get(group_col or "", [])), False
+    if qid == "deseq2_comparisons":
+        ref = q.get("_reference")
+        others = [g for g in groups.get(group_col or "", []) if g != ref]
+        return [[]] + ([[g] for g in others] if len(others) > 1 else []), False
+    if qid == "deseq2_covariates":
+        return [c for c in groups if c != group_col], True
+    if kind == "bool":
+        return [True, False], False
+    if isinstance(choices, list):
+        return list(choices), kind == "list"
+    return [], kind == "list"
+
+
+def picker(qs: dict[str, Any]) -> dict[str, Any]:
+    """The questions as rounds of clickable choices, for a chat that has a multiple-choice tool.
+
+    Each question has 2 to 4 options, the suggested one first. A question with nothing to choose
+    between is told (in `settled`), not asked; one with no options at all is typed (in `type_in`).
+    """
+    by_id = {q["id"]: q for q in qs["questions"]}
+    group_col = (by_id.get("deseq2_column") or {}).get("suggested") or (
+        next(iter(qs["group_columns"])) if len(qs["group_columns"]) == 1 else None
+    )
+    ref = (by_id.get("deseq2_reference") or {}).get("suggested")
+    asked: list[dict[str, Any]] = []
+    settled: list[dict[str, Any]] = []
+    type_in: list[dict[str, Any]] = []
+    for q in qs["questions"]:
+        q = {**q, "_reference": ref}
+        values, multi = _values(q, qs, group_col)
+        has_sugg = "suggested" in q
+        sugg = q.get("suggested")
+        if multi:
+            # options are single values plus "none" ([]); the person may tick several
+            want = [*(sugg if isinstance(sugg, list) else []), *q.get("picks", []), *values]
+            seen: list[Any] = [[]]
+            for v in want:
+                if v in values and v not in seen:
+                    seen.append(v)
+        else:
+            want = ([sugg] if has_sugg else []) + list(q.get("picks", [])) + values
+            seen = []
+            for v in want:
+                if v not in seen and (v in values or (has_sugg and v == sugg)):
+                    seen.append(v)
+        if q["id"] == "project" and sugg:
+            seen = [sugg, f"{sugg}-{date.today().isoformat()}"]
+        seen = seen[:MAX_OPTIONS]
+        item: dict[str, Any] = {
+            "id": q["id"],
+            "header": q.get("header") or _short(q["label"]),
+            "question": q["ask"],
+            "multi_select": multi,
+        }
+        if q.get("when"):
+            item["when"] = q["when"]
+        item["options"] = [_option(v, q, _word(v, q, ref)) for v in seen]
+        if len(seen) >= 2:
+            asked.append(item)
+        elif len(seen) == 1 and (
+            (has_sugg and seen[0] == sugg)
+            or (multi and seen == [[]] and (qs["group_columns"] or q["id"] != "deseq2_covariates"))
+        ):
+            settled.append(
+                {"id": q["id"], "label": q["label"], "value": seen[0], "say": item["options"][0]["label"]}
+            )
+        else:
+            type_in.append(
+                {"id": q["id"], "label": q["label"], "question": q["ask"], "required": q["required"]}
+            )
+    rounds = [asked[i : i + PER_ROUND] for i in range(0, len(asked), PER_ROUND)]
+    return {"how": HOW, "rounds": rounds, "settled": settled, "type_in": type_in}
 
 
 def labels(cfg: Settings, m: dict[str, Any]) -> dict[str, str]:

@@ -218,3 +218,59 @@ def test_automatic_questions_without_a_file(fake, cfg, tmp_path):  # noqa: F811
     r = run_questions(pipeline="bsr/scenic", dataset_id=sc.id)
     assert r["data"]["source"] == "automatic"
     assert [q["id"] for q in r["data"]["questions"]] == ["project", "species", "run_mode"]
+
+
+def _ask(r):
+    return r["data"]["ask"]
+
+
+def _flat(ask):
+    return {q["id"]: q for rnd in ask["rounds"] for q in rnd}
+
+
+def test_questions_as_clickable_rounds(bsr_file, sheet_card, folder):  # noqa: F811
+    text = (
+        (folder / "samplesheet.csv").read_text().replace(",batch", "").replace(",b0", "").replace(",b1", "")
+    )
+    (folder / "samplesheet.csv").write_text(text)
+    r = run_questions(pipeline="bsr/rnaseq", dataset_id=sheet_card.id)
+    ask = _ask(r)
+    assert "AskUserQuestion" in ask["how"] and "say" in ask["how"]
+    assert all(1 <= len(rnd) <= questions.PER_ROUND for rnd in ask["rounds"])
+    q = _flat(ask)
+    for item in q.values():
+        assert 2 <= len(item["options"]) <= questions.MAX_OPTIONS, item
+        assert len(item["header"]) <= 12 and item["question"]
+    # the suggestion comes first and is marked
+    assert q["genome"]["options"][0] == {
+        "label": "mouse_m39 (suggested)",
+        "value": "mouse_m39",
+        "description": "Suggested from your dataset's organism: mouse",
+    }
+    assert q["project"]["options"][0]["value"] == "ppard-cd8"
+    assert [o["value"] for o in q["deseq2_column"]["options"]] == ["condition", ""]
+    assert q["deseq2_column"]["options"][1]["label"] == "Skip differential expression"
+    assert [o["value"] for o in q["deseq2_reference"]["options"]] == ["WT", "KO"]
+    assert [o["value"] for o in q["run_mode"]["options"]] == ["all", "step"]
+    # lists are multi-select, with "none" as its own option
+    gsea = q["gsea_sets"]
+    assert gsea["multi_select"] and gsea["options"][0]["value"] == [] and gsea["when"] == "deseq2_column"
+    assert gsea["options"][0]["label"] == "none (suggested)"
+    # nothing to choose between: told, not asked
+    settled = {s["id"]: s for s in ask["settled"]}
+    assert "deseq2_covariates" in settled and settled["deseq2_covariates"]["value"] == []
+    assert "deseq2_comparisons" in settled  # two groups: only one comparison possible
+    assert "deseq2_covariates" not in q and "deseq2_comparisons" not in q
+
+
+def test_picks_from_the_question_file_come_first(bsr_file, sheet_card):
+    q = _flat(_ask(run_questions(pipeline="bsr/rnaseq", dataset_id=sheet_card.id)))
+    # FULL offers only these two libraries; the file's picks lead
+    assert [o["value"] for o in q["gsea_sets"]["options"]] == [[], "MSigDB_Hallmark_2020", "KEGG_2021_Human"]
+    # two group columns: the other one can be accounted for
+    assert [o["value"] for o in q["deseq2_column"]["options"]] == ["condition", "batch", ""]
+
+
+def test_say_is_unchanged_fallback(bsr_file, sheet_card):
+    r = run_questions(pipeline="bsr/rnaseq", dataset_id=sheet_card.id)
+    assert r["say"].startswith("Before I plan this") and "data.ask.how" in r["next"][0]["why"]
