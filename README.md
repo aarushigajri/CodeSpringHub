@@ -70,6 +70,18 @@ delete (in a folder someone else made) are listed and kept.
 | v2 (pilot) | `CodeSpringHub-v2/releases/<tag>` with a `current` link | pilot users |
 
 Releases are read-only folders, like csp's; rolling back means switching `current` (decision I4).
+
+v2-dev is shared by its developers through the bioinformatics group: everything outside `var/` is
+group-writable (`2775` folders, `664` files) and git keeps new objects group-writable
+(`core.sharedRepository=group`). /grid has no per-person ACLs, so this means anyone whose group is
+bioinformatics can change the code every Hub user runs. Each developer, once:
+
+```bash
+git config --global --add safe.directory /grid/bsr/data/data/bsr_readable_data/CodeSpringHub-v2-dev
+```
+
+and `umask 002` in the shell before working there, so new files stay editable by the other
+developer. Changes still go to GitHub (`v2` branch) and the checks must pass before a push.
 Only hosting changes between the cluster and the VM: set `host_mode` in `config/config.yaml`.
 
 ### Permissions (every install)
@@ -79,7 +91,7 @@ so an install must be open to them without exposing anyone's records:
 
 | Path | Mode | Why |
 | --- | --- | --- |
-| code, `.venv`, `knowledge/`, `portal/dist` | readable by all | the Hub runs as each person |
+| code, `.venv`, `knowledge/`, `portal/dist` | readable by all (v2-dev: also group-writable) | the Hub runs as each person |
 | `config/config.yaml` | `644` | read at start-up by every account; no secrets in it (`paths.secrets_file` holds those) |
 | `var/` | `2771` | others may pass through, not list |
 | `var/logs/`, its stream and day folders, `var/users/` | `3773` | drop boxes: anyone adds their own file or folder, only the group lists, sticky so nobody removes others' |
