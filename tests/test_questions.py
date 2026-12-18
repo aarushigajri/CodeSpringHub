@@ -274,3 +274,97 @@ def test_picks_from_the_question_file_come_first(bsr_file, sheet_card):
 def test_say_is_unchanged_fallback(bsr_file, sheet_card):
     r = run_questions(pipeline="bsr/rnaseq", dataset_id=sheet_card.id)
     assert r["say"].startswith("Before I plan this") and "data.ask.how" in r["next"][0]["why"]
+
+
+# ---- the form the chat app draws (MCP elicitation), end to end through the real server ---------
+
+
+def _call_with_form(dataset_id, answer, mode):
+    import anyio
+    import mcp_types as t
+    from mcp.client.client import Client
+
+    from codespringhub.server import build_server
+
+    seen = {}
+    use_cb = answer != "no-form"
+
+    async def cb(ctx, params):
+        seen["schema"] = params.requested_schema
+        seen["message"] = params.message
+        if answer is None:
+            return t.ElicitResult(action="decline")
+        return t.ElicitResult(action="accept", content=answer(params.requested_schema))
+
+    async def go():
+        async with Client(build_server(), elicitation_callback=cb if use_cb else None, mode=mode) as c:
+            tools = {x.name: x for x in (await c.list_tools()).tools}
+            assert set(tools["run_questions"].input_schema["properties"]) == {"pipeline", "dataset_id"}
+            r = await c.call_tool("run_questions", {"pipeline": "bsr/rnaseq", "dataset_id": dataset_id})
+            return json.loads(r.content[0].text)
+
+    return anyio.run(go), seen
+
+
+def _defaults(schema):
+    return {k: v["default"] for k, v in schema["properties"].items() if "default" in v}
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_form_answers_go_straight_to_plan(bsr_file, sheet_card, mode):
+    def answer(schema):
+        a = _defaults(schema)
+        a.update(deseq2_column="condition", deseq2_reference="WT", gsea_sets=["MSigDB_Hallmark_2020"])
+        return a
+
+    r, seen = _call_with_form(sheet_card.id, answer, mode)
+    props = seen["schema"]["properties"]
+    assert props["genome"]["enum"] == ["human_g50", "mouse_m39"]
+    assert props["genome"]["default"] == "mouse_m39" and props["project"]["default"] == "ppard-cd8"
+    assert props["deseq2_column"]["enum"] == ["condition", "batch", "skip"]
+    assert props["gsea_sets"]["type"] == "array" and props["gsea_sets"]["default"] == []
+    assert props["run_mode"]["enum"] == ["all", "step"] and "Nothing starts" in seen["message"]
+    assert r["ok"] and r["data"]["answered_in_form"]
+    a = r["data"]["answers"]
+    assert a["project"] == "ppard-cd8" and a["run_mode"] == "all"
+    assert a["params"]["genome"] == "mouse_m39" and a["params"]["deseq2_column"] == "condition"
+    assert a["params"]["gsea_sets"] == ["MSigDB_Hallmark_2020"] and a["params"]["deseq2_reference"] == "WT"
+    assert r["say"].startswith("Your choices:") and r["next"][0]["tool"] == "run_plan"
+    assert "don't ask again" in r["next"][0]["why"]
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_skip_in_form_drops_the_comparison(bsr_file, sheet_card, mode):
+    def answer(schema):
+        return {**_defaults(schema), "deseq2_column": "skip", "gsea_sets": ["KEGG_2021_Human"]}
+
+    r, _ = _call_with_form(sheet_card.id, answer, mode)
+    p = r["data"]["answers"]["params"]
+    assert "deseq2_column" not in p and "gsea_sets" not in p and p["genome"] == "mouse_m39"
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_no_form_or_declined_falls_back_to_chat(bsr_file, sheet_card, mode):
+    r, seen = _call_with_form(sheet_card.id, "no-form", mode)
+    assert "schema" not in seen and r["ok"] and "answers" not in r["data"] and r["data"]["ask"]["rounds"]
+    assert r["say"].startswith("Before I plan this")
+    r, seen = _call_with_form(sheet_card.id, None, mode)
+    assert "schema" in seen and "answers" not in r["data"]
+    assert any("closed the choices form" in w for w in r["warnings"])
+
+
+def test_form_plans_with_its_answers(bsr_file, sheet_card, fake):  # noqa: F811
+    def answer(schema):
+        return {**_defaults(schema), "deseq2_column": "condition", "deseq2_reference": "WT"}
+
+    r, _ = _call_with_form(sheet_card.id, answer, "auto")
+    a = r["data"]["answers"]
+    p = run_plan(
+        pipeline="bsr/rnaseq",
+        dataset_id=sheet_card.id,
+        project=a["project"],
+        params=a["params"],
+        run_mode=a["run_mode"],
+        questions_id=r["data"]["questions_id"],
+    )
+    assert p["ok"] and "plan_id" in p["data"], p
