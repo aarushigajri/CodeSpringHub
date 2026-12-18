@@ -302,17 +302,31 @@ export function useCopy() {
   return { copy, done };
 }
 
-/** "Ask Claude about this": copies a ready question, to paste into Claude. */
-export function AskClaude({ prompt }: { prompt: string }) {
-  const c = useCopy();
+/** Claude Desktop's link for a new chat with `prompt` typed in (not sent). */
+export function claudeLink(prompt: string) {
+  return "claude://claude.ai/new?q=" + encodeURIComponent(prompt);
+}
+
+/**
+ * Opens Claude Desktop with a ready question typed in; the person reads it and sends it.
+ * The question is copied too, so it can be pasted if Claude Desktop isn't installed.
+ * Prompts name Hub IDs only, never file paths.
+ */
+export function OpenInClaude({ prompt, label = "Ask Claude", primary = false, small = false }: { prompt: string; label?: string; primary?: boolean; small?: boolean }) {
+  const [shown, setShown] = useState(false);
+  const open = () => {
+    void navigator.clipboard?.writeText(prompt).catch(() => undefined);
+    setShown(true);
+    setTimeout(() => setShown(false), 4000);
+  };
   return (
     <>
-      <button className="btn" onClick={() => c.copy(prompt)} title={`Copies: "${prompt}"`}>
-        Ask Claude about this
-      </button>
-      {c.done ? (
+      <a className={["btn", primary ? "primary" : "", small ? "small" : ""].filter(Boolean).join(" ")} href={claudeLink(prompt)} onClick={open} title={`Opens Claude Desktop with: "${prompt}"`}>
+        {label}
+      </a>
+      {shown ? (
         <div className="toast" role="status">
-          Copied. Paste it into Claude.
+          Opening Claude with this question; send it there. It's copied too, if Claude doesn't open.
         </div>
       ) : null}
     </>

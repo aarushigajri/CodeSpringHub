@@ -90,6 +90,11 @@ All notable changes, newest first. Versions follow semantic versioning (decision
   - run_plan lists "Your choices" apart from "BSR defaults (unchanged)" and ends "Start it, or tell
     me what to change." Answers to `remember` questions are kept in the person's own
     ~/.codespring/run-answers.json (0600), never in BSR's space.
+- Open in Claude: portal buttons open Claude Desktop with a ready question typed in
+  (`claude://claude.ai/new?q=...`); the person reads it and sends it. Home panels, a dataset ("Run a
+  pipeline on this", "Check the reads"), a run (how it's doing, why it failed, or reading the
+  results) and Connect ("Open Claude and ask"). Questions name Hub IDs only, never paths, and are
+  copied too in case Claude Desktop isn't installed.
 - Shared datasets: BSR's example datasets are cards in knowledge/bsr/shared/datasets/ with IDs
   ds:bsr/<name>. Everyone sees them in data_list (marked shared) and can describe, preview and run
   pipelines on them, with results in their own space as usual; nobody can change or re-register them

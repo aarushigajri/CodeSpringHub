@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { api, type RunStatus } from "../api";
-import { ErrorNote, StateChip, Status, Warnings, navigate, useAppOpener, useLoad, usePrefs, when } from "../ui";
+import { ErrorNote, OpenInClaude, StateChip, Status, Warnings, navigate, useAppOpener, useLoad, usePrefs, when } from "../ui";
 
 export function Runs() {
   const r = useLoad(api.runs);
@@ -68,6 +68,13 @@ const VIEWS = [
   ["logs", "Logs"],
 ] as const;
 
+/** The question to open Claude with, by how the run stands. */
+function runAsk(runId: string, state?: string): { label: string; prompt: string } {
+  if (state === "finished" || state === "complete") return { label: "Read the results with Claude", prompt: `Help me read the results of run ${runId}.` };
+  if (state === "failed") return { label: "Ask Claude why it failed", prompt: `Why did run ${runId} fail, and how do I fix it?` };
+  return { label: "Ask Claude about this run", prompt: `How is run ${runId} doing?` };
+}
+
 export function RunPage({ runId, view }: { runId: string; view: string }) {
   const st = useLoad(() => api.run(runId), [runId]);
   const v = VIEWS.some(([k]) => k === view) ? view : "progress";
@@ -92,6 +99,7 @@ export function RunPage({ runId, view }: { runId: string; view: string }) {
           <button className="btn primary" onClick={() => void app.open(runId)}>
             Open results in CodeSpringApp
           </button>
+          <OpenInClaude {...runAsk(runId, st.data?.state)} />
           <button className="btn" onClick={st.reload} disabled={st.loading}>
             Refresh
           </button>

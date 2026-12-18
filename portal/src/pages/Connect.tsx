@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ApiError, api } from "../api";
 import type { ClusterClaude, ClusterSetup } from "../api";
 import { Copyable, TRY_PROMPT, claudeHeadline } from "../connect";
-import { Status, useCopy, useLoad } from "../ui";
+import { OpenInClaude, Status, useLoad } from "../ui";
 
 const LAUNCHER = "https://github.com/jamesrouse1/CodeSpringLauncher";
 
@@ -12,7 +12,6 @@ export function Connect({ reloadMe }: { reloadMe: () => void }) {
   const r = useLoad(api.connection);
   const c = r.data?.claude;
   const cluster = r.data?.cluster;
-  const tryIt = useCopy();
   const head = c ? claudeHeadline(c) : null;
   const check = () => {
     r.reload();
@@ -51,9 +50,7 @@ export function Connect({ reloadMe }: { reloadMe: () => void }) {
             {c.state === "waiting" ? (
               <p className="muted" style={{ margin: 0 }}>
                 Almost there: quit and reopen Claude Desktop, then ask it <em>"{TRY_PROMPT}"</em>{" "}
-                <button className="btn small" onClick={() => tryIt.copy(TRY_PROMPT)}>
-                  {tryIt.done ? "Copied" : "Copy"}
-                </button>
+                <OpenInClaude small label="Open Claude and ask" prompt={TRY_PROMPT} />
               </p>
             ) : null}
             {c.state === "connected" ? (
@@ -116,6 +113,7 @@ export function Connect({ reloadMe }: { reloadMe: () => void }) {
                   <p className="muted">
                     Ask Claude <em>"{TRY_PROMPT}"</em>. This page says Connected once Claude has used the Hub.
                   </p>
+                  <OpenInClaude small label="Open Claude and ask" prompt={TRY_PROMPT} />
                 </div>
               </li>
             </ol>

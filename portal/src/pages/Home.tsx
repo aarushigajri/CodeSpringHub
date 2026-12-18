@@ -4,7 +4,7 @@
 import { useRef, useState } from "react";
 import { api, type Me } from "../api";
 import { ConnectClaude } from "../connect";
-import { AskClaude, Status, navigate, useAppOpener, useLoad, usePrefs } from "../ui";
+import { OpenInClaude, Status, navigate, useAppOpener, useLoad, usePrefs } from "../ui";
 
 type NodeId = "datasets" | "runs" | "documents" | "pipelines" | "knowledge" | "connection";
 
@@ -140,7 +140,7 @@ function Detail(props: {
         <button className="btn primary" onClick={props.onAction}>
           {props.action}
         </button>
-        <AskClaude prompt={props.ask} />
+        <OpenInClaude prompt={props.ask} />
       </div>
     </>
   );

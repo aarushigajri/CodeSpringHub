@@ -2,7 +2,7 @@
 
 import { type FormEvent, useEffect, useState } from "react";
 import { ApiError, api, type Dataset, type Folder } from "../api";
-import { ErrorNote, Status, Warnings, navigate, useLoad, useLocation, usePrefs } from "../ui";
+import { ErrorNote, OpenInClaude, Status, Warnings, navigate, useLoad, useLocation, usePrefs } from "../ui";
 
 const FIELDS = ["name", "assay", "organism", "sample_count", "description", "sensitivity"] as const;
 
@@ -67,6 +67,12 @@ export function Data() {
       </div>
     </>
   );
+}
+
+/** What to ask Claude to start a run: the best-fitting pipeline by name, else which one fits. */
+function runPrompt(id: string, pipelines: { id: string; name?: string }[]) {
+  const p = pipelines[0];
+  return p ? `Plan a ${p.name ?? p.id} run on ${id}.` : `Which BSR pipeline fits ${id}, and can we run it?`;
 }
 
 function DatasetView({ id, onChanged }: { id: string; onChanged: () => void }) {
@@ -166,9 +172,10 @@ function DatasetView({ id, onChanged }: { id: string; onChanged: () => void }) {
           </ul>
         </>
       ) : null}
-      <p className="small muted" style={{ marginTop: 18 }}>
-        Ask Claude: <em>"Check the reads in {card.name}."</em>
-      </p>
+      <div className="actions" style={{ marginTop: 18 }}>
+        <OpenInClaude primary label="Run a pipeline on this" prompt={runPrompt(card.id, pipelines)} />
+        <OpenInClaude label="Check the reads" prompt={`Check the reads in ${card.id}.`} />
+      </div>
     </>
   );
 }
