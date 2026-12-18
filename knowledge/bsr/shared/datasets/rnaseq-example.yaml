@@ -1,0 +1,12 @@
+# One of BSR's shared datasets: everyone with the Hub sees it as ds:bsr/rnaseq-example and can run
+# pipelines on it. Nobody can change it through the Hub; BSR edits this file. The folder must be
+# readable by everyone who uses the Hub (reads run as the person).
+name: BSR RNA-seq example
+location: /grid/bsr/data/data/bsr_readable_data/example_data/rnaseq
+assay: bulk RNA-seq
+organism: mouse
+sample_count: 6
+description: "BSR's bulk RNA-seq example: 3 control vs 3 treated mouse samples, paired-end. The design
+  file (manifest/design_matrix.txt) has a treatment column. Good for trying the RNA-seq pipeline."
+sensitivity: standard
+added: "2026-12-18"

@@ -8,6 +8,10 @@ A card lives in BSR's space for the person, var/users/<user>/datasets/<name>.yam
     location: /grid/...         the folder; never returned to Claude
     added: YYYY-MM-DD
 
+BSR's shared datasets (examples everyone can use) are cards in the knowledge folder,
+<knowledge>/bsr/shared/datasets/<name>.yaml, with IDs ds:bsr/<name>. Everyone sees them in their
+own list; nobody can change them through the Hub (BSR edits the file).
+
 Data is never copied. Every read runs as the person, so normal cluster permissions apply, and all
 work is light and capped so it is safe on the login node.
 """
@@ -33,6 +37,7 @@ from ..core.errors import BackendError, Forbidden, InvalidInput, NotFound
 from . import csp
 
 PREFIX = "ds:"
+SHARED = "bsr"  # the owner part of a shared dataset's ID: ds:bsr/<name>
 CARD_FIELDS = ("name", "assay", "organism", "sample_count", "description", "sensitivity")
 REQUIRED_FIELDS = ("name", "assay", "organism", "sample_count", "description")
 SENSITIVITY = ("standard", "sensitive")
@@ -100,6 +105,7 @@ class Card:
     sensitivity: str
     added: str
     file: Path
+    shared: bool = False
 
     @property
     def sensitive(self) -> bool:
@@ -119,6 +125,7 @@ class Card:
             "description": self.description,
             "sensitivity": self.sensitivity,
             "added": self.added,
+            **({"shared": True, "shared_by": "BSR"} if self.shared else {}),
         }
 
 
@@ -126,7 +133,11 @@ def _dir(cfg: Settings, user: str) -> Path:
     return cfg.var_dir / "users" / user / "datasets"
 
 
-def _read_card(path: Path, user: str) -> Card:
+def _shared_dir(cfg: Settings) -> Path:
+    return cfg.knowledge_dir / "bsr" / "shared" / "datasets"
+
+
+def _read_card(path: Path, user: str, shared: bool = False) -> Card:
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     key = path.stem
     return Card(
@@ -141,27 +152,41 @@ def _read_card(path: Path, user: str) -> Card:
         sensitivity=str(data.get("sensitivity") or "standard"),
         added=str(data.get("added") or ""),
         file=path,
+        shared=shared,
     )
 
 
-def cards(cfg: Settings, user: str) -> list[Card]:
-    folder = _dir(cfg, user)
+def _cards_in(folder: Path, owner: str, shared: bool) -> list[Card]:
     out = []
     for path in sorted(folder.glob("*.yaml")) if folder.is_dir() else []:
+        if not _NAME_RE.match(path.stem):
+            continue
         try:
-            out.append(_read_card(path, user))
+            out.append(_read_card(path, owner, shared))
         except (OSError, yaml.YAMLError, KeyError):
             continue
     return out
 
 
+def shared_cards(cfg: Settings) -> list[Card]:
+    """BSR's shared datasets, which everyone can use."""
+    return _cards_in(_shared_dir(cfg), SHARED, True)
+
+
+def cards(cfg: Settings, user: str) -> list[Card]:
+    """The person's own datasets, then BSR's shared ones."""
+    return _cards_in(_dir(cfg, user), user, False) + shared_cards(cfg)
+
+
 def get(cfg: Settings, user: str, dataset_id: str) -> Card:
-    """The person's own card. Someone else's dataset is FORBIDDEN (sharing comes with groups)."""
+    """The person's own card, or one of BSR's shared ones. Anyone else's is FORBIDDEN."""
     if not dataset_id.startswith(PREFIX) or dataset_id.count("/") != 1:
         raise NotFound(
             f"{dataset_id!r} is not a dataset ID.", "IDs look like ds:<user>/<name>; see data_list."
         )
     owner, key = dataset_id[len(PREFIX) :].split("/")
+    if owner == SHARED and _NAME_RE.match(key) and (_shared_dir(cfg) / f"{key}.yaml").is_file():
+        return _read_card(_shared_dir(cfg) / f"{key}.yaml", SHARED, True)
     if owner != user:
         raise Forbidden(
             "That dataset belongs to someone else.", "For now each person sees only their own data."
@@ -286,6 +311,11 @@ def register(cfg: Settings, user: str, folder: Path, fields: dict[str, Any]) -> 
     if folder == Path("/") or len(folder.parts) < 3:
         raise InvalidInput("Pick the dataset's own folder, not a top-level one.")
     for existing in cards(cfg, user):
+        if existing.location == folder and existing.shared:
+            raise InvalidInput(
+                f"That folder is BSR's shared dataset {existing.id}; everyone can already use it.",
+                f"Use {existing.id} as it is.",
+            )
         if existing.location == folder:
             raise InvalidInput(f"That folder is already registered as {existing.id}.")
     clean = check_fields(cfg, {"name": folder.name, **fields})
@@ -313,7 +343,16 @@ def changes(card: Card, clean: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {k: {"before": getattr(card, k), "after": v} for k, v in clean.items() if getattr(card, k) != v}
 
 
+def check_editable(card: Card) -> None:
+    if card.shared:
+        raise Forbidden(
+            "That's one of BSR's shared datasets, so its card can't be changed here.",
+            "Ask BSR if something on it is wrong.",
+        )
+
+
 def update(card: Card, clean: dict[str, Any]) -> Card:
+    check_editable(card)
     data = _card_data(card)
     data.update(clean)
     _write_card(card.file, data)
