@@ -71,7 +71,7 @@ def test_shipped_file_is_valid():
     raw = yaml.safe_load(REPO_FILE.read_text())
     assert raw["pipeline"] == "bsr/rnaseq"
     ids = [q["id"] for q in raw["questions"]]
-    assert ids[0] == "project" and set(ids) - {"project", "run_mode"} <= REAL_PARAMS
+    assert ids[0] == "project" and set(ids) - set(questions.SPECIAL) <= REAL_PARAMS
     for q in raw["questions"]:
         how = q.get("suggest")
         assert how is None or how in questions.SUGGEST_KINDS or (isinstance(how, dict) and "value" in how), q
@@ -95,7 +95,8 @@ def test_questions_with_suggestions(bsr_file, sheet_card):
     say = r["say"]
     assert say.startswith("Before I plan this, a few quick choices.")
     assert (
-        "1. What should we call this project?" in say and "Suggested: ppard-cd8 (your dataset's name)" in say
+        "1. What would you like to call this project?" in say
+        and "Suggested: ppard-cd8 (your dataset's name)" in say
     )
     assert "Groups: condition: KO, WT; batch: b0, b1" in say
     assert r["next"][0]["tool"] == "run_plan" and "Don't plan before they reply" in r["next"][0]["why"]
@@ -118,7 +119,18 @@ def test_one_group_column_suggests_it_and_its_control(bsr_file, sheet_card, fold
 def test_no_groups_asks_for_them(bsr_file, fake, folder):  # noqa: F811
     card = data.register(config.settings(), current_user(), folder, {"name": "p", "organism": "mouse"})
     r = run_questions(pipeline="bsr/rnaseq", dataset_id=card.id)
-    assert "Your samples (4) have no groups yet. Which group is each sample in" in r["say"]
+    assert "Your samples have no groups yet." in r["say"] and "Option 1: KO (2), WT (2)" in r["say"]
+    ask = _ask(r)
+    q = _flat(ask)
+    g = q["groups"]["options"]
+    assert g[0]["label"] == "KO (2), WT (2)" and g[-1]["value"] is None and g[-1]["label"] == "I'll tell you"
+    assert g[0]["value"] == {s: {"condition": s[:2]} for s in ("KO1", "KO2", "WT1", "WT2")}
+    assert {s["id"]: s["value"] for s in ask["settled"]}["deseq2_column"] == "condition"
+    # the control is asked after the groups, in a later round, from the picked grouping
+    where = {x["id"]: i for i, rnd in enumerate(ask["rounds"]) for x in rnd}
+    assert where["deseq2_reference"] > where["groups"]
+    ref = q["deseq2_reference"]
+    assert ref["by"] == "groups" and [o["value"] for o in ref["options_by"]["1"]] == ["WT", "KO"]
 
 
 def test_plan_asks_first(bsr_file, sheet_card, fake):  # noqa: F811
@@ -243,9 +255,9 @@ def test_questions_as_clickable_rounds(bsr_file, sheet_card, folder):  # noqa: F
         assert len(item["header"]) <= 12 and item["question"]
     # the suggestion comes first and is marked
     assert q["genome"]["options"][0] == {
-        "label": "mouse_m39 (suggested)",
+        "label": "mouse_m39 (Recommended)",
         "value": "mouse_m39",
-        "description": "Suggested from your dataset's organism: mouse",
+        "description": "Suggested from your dataset's organism: mouse.",
     }
     assert q["project"]["options"][0]["value"] == "ppard-cd8"
     assert [o["value"] for o in q["deseq2_column"]["options"]] == ["condition", ""]
@@ -255,7 +267,15 @@ def test_questions_as_clickable_rounds(bsr_file, sheet_card, folder):  # noqa: F
     # lists are multi-select, with "none" as its own option
     gsea = q["gsea_sets"]
     assert gsea["multi_select"] and gsea["options"][0]["value"] == [] and gsea["when"] == "deseq2_column"
-    assert gsea["options"][0]["label"] == "none (suggested)"
+    assert gsea["options"][0]["label"] == "No pathway analysis (Recommended)"
+    assert [o["label"] for o in q["run_mode"]["options"]] == [
+        "All at once (Recommended)",
+        "One step at a time",
+    ]
+    assert q["run_mode"]["options"][1]["description"].startswith("It stops after each step")
+    ref = q["deseq2_reference"]
+    assert ref["by"] == "deseq2_column" and list(ref["options_by"]) == ["condition"]
+    assert ref["options"][0]["label"] == "WT (Recommended)"
     # nothing to choose between: told, not asked
     settled = {s["id"]: s for s in ask["settled"]}
     assert "deseq2_covariates" in settled and settled["deseq2_covariates"]["value"] == []
@@ -266,7 +286,7 @@ def test_questions_as_clickable_rounds(bsr_file, sheet_card, folder):  # noqa: F
 def test_picks_from_the_question_file_come_first(bsr_file, sheet_card):
     q = _flat(_ask(run_questions(pipeline="bsr/rnaseq", dataset_id=sheet_card.id)))
     # FULL offers only these two libraries; the file's picks lead
-    assert [o["value"] for o in q["gsea_sets"]["options"]] == [[], "MSigDB_Hallmark_2020", "KEGG_2021_Human"]
+    assert [o["value"] for o in q["gsea_sets"]["options"]] == [[], "MSigDB_Hallmark_2020"]
     # two group columns: the other one can be accounted for
     assert [o["value"] for o in q["deseq2_column"]["options"]] == ["condition", "batch", ""]
 
@@ -368,3 +388,93 @@ def test_form_plans_with_its_answers(bsr_file, sheet_card, fake):  # noqa: F811
         questions_id=r["data"]["questions_id"],
     )
     assert p["ok"] and "plan_id" in p["data"], p
+
+
+def test_name_groupings():
+    assert questions.name_groupings(["S1", "S2", "S3", "S4"]) == []
+    names = ["Pt1_ecto", "Pt1_euto", "Pt2_ecto", "Pt2_euto", "Pt3_ecto", "Pt3_euto"]
+    found = questions.name_groupings(names)
+    assert [g["sizes"] for g in found] == [{"ecto": 3, "euto": 3}, {"Pt1": 2, "Pt2": 2, "Pt3": 2}]
+    assert found[0]["from"] == "part 2 of the names" and found[1]["part"] == 1
+    assert questions.name_groupings(["WT_rep1", "WT_rep2", "KO_rep1", "KO_rep2"])[0]["sizes"] == {
+        "KO": 2,
+        "WT": 2,
+    }
+
+
+def test_sample_sheet_from_names_end_to_end(bsr_file, fake, tmp_path):  # noqa: F811
+    d = tmp_path / "grid" / "lab" / "endo"
+    (d / "fastq").mkdir(parents=True)
+    names = ["Pt1_ecto", "Pt1_euto", "Pt2_ecto", "Pt2_euto", "Pt3_ecto", "Pt3_euto"]
+    for s in names:
+        for rd in ("R1", "R2"):
+            (d / "fastq" / f"{s}_S1_L001_{rd}_001.fastq.gz").write_bytes(b"x")
+    card = data.register(config.settings(), current_user(), d, {"name": "endo", "organism": "human"})
+    r = run_questions(pipeline="bsr/rnaseq", dataset_id=card.id)
+    ask = _ask(r)
+    q = _flat(ask)
+    groups = q["groups"]["options"][0]
+    assert groups["label"] == "ecto (3), euto (3)"
+    cov = q["deseq2_covariates"]
+    assert cov["multi_select"] and cov["options"][0]["value"] == []
+    pt = next(o for o in cov["options"] if o["value"] == ["names_part1"])
+    assert pt["label"] == "Pt1, Pt2, Pt3" and pt["adds"]["names_part1"]["Pt2_euto"] == "Pt2"
+    # what Claude sends after the clicks: groups as picked, plus the covariate column it adds
+    rows = {s: {**v, "names_part1": pt["adds"]["names_part1"][s]} for s, v in groups["value"].items()}
+    out = run_plan(
+        pipeline="bsr/rnaseq",
+        dataset_id=card.id,
+        project="endo1",
+        params={
+            "genome": "human_g50",
+            "deseq2_column": "condition",
+            "deseq2_reference": "euto",
+            "deseq2_covariates": ["names_part1"],
+        },
+        groups=rows,
+        questions_id=r["data"]["questions_id"],
+    )
+    assert out["ok"], out
+    sent = fake.calls[-1][1]["samples"]
+    assert {x["sample"]: (x["condition"], x["names_part1"]) for x in sent}["Pt3_ecto"] == ("ecto", "Pt3")
+    assert "  Also account for: names_part1\n" in out["say"]
+
+
+def test_extras_one_multi_select_and_remembered(bsr_file, sheet_card, isolated):
+    q = _flat(_ask(run_questions(pipeline="bsr/rnaseq", dataset_id=sheet_card.id)))
+    ex = q["extras"]
+    assert ex["multi_select"] and ex["header"] == "Extras"
+    assert [o["value"] for o in ex["options"]] == [
+        {},
+        {"quantifiers": ["rsem"]},
+        {"quantifiers": ["kallisto"]},
+        {"fastqc_raw": True},
+    ]
+    assert ex["options"][0]["label"] == "None, the standard run (Recommended)"
+    r, _ = answered(sheet_card, quantifiers=["rsem"])
+    assert "  Extra quantifiers: rsem\n" in r["say"]
+    run_submit(plan_id=r["data"]["plan_id"], confirmed=True)
+    kept = json.loads((isolated["home"] / ".codespring" / "run-answers.json").read_text())["bsr/rnaseq"]
+    assert kept["quantifiers"] == ["rsem"]
+    ex = _flat(_ask(run_questions(pipeline="bsr/rnaseq", dataset_id=sheet_card.id)))["extras"]
+    assert ex["options"][1]["label"] == "RSEM (your last run)"
+
+
+def test_form_asks_optional_tools_as_ticks(bsr_file, sheet_card):
+    def answer(schema):
+        return {**_defaults(schema), "extras": ["RSEM", "Kallisto", "FastQC on untrimmed reads"]}
+
+    r, seen = _call_with_form(sheet_card.id, answer, "auto")
+    ex = seen["schema"]["properties"]["extras"]
+    assert ex["type"] == "array" and ex["default"] == []
+    assert "groups" not in seen["schema"]["properties"]
+    p = r["data"]["answers"]["params"]
+    assert p["quantifiers"] == ["rsem", "kallisto"] and p["fastqc_raw"] is True and "extras" not in p
+    assert "- Extra quantifiers: rsem, kallisto" in r["say"]
+
+
+def test_no_form_while_samples_need_grouping(bsr_file, fake, folder):  # noqa: F811
+    card = data.register(config.settings(), current_user(), folder, {"name": "p", "organism": "mouse"})
+    r, seen = _call_with_form(card.id, lambda schema: _defaults(schema), "auto")
+    assert "schema" not in seen and "answers" not in r["data"]
+    assert any(q["id"] == "groups" for rnd in r["data"]["ask"]["rounds"] for q in rnd)

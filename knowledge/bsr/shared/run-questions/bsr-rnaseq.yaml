@@ -5,7 +5,13 @@
 # neither gets the automatic list: project name, its required settings, and run mode.
 #
 # Each question:
-#   id        a setting of the pipeline, or `project` or `run_mode`
+#   id        a setting of the pipeline, or one of:
+#               project   the project name
+#               groups    the sample sheet's groups, asked only when the sheet has none; the Hub
+#                         proposes groupings from the sample names as clickable options
+#               extras    optional tools in one multi-select question: each option's `value` is
+#                         the pipeline settings it turns on; `labels` names those settings
+#               run_mode  all steps, or pause after each
 #   label     short name used in the plan ("Your choices")
 #   ask       the question, in plain words (Claude may reword it to fit the chat)
 #   suggest   where the suggested answer comes from:
@@ -19,16 +25,19 @@
 #   required  no plan is made without an answer
 #   header    a 12-character tag for the question when the chat shows clickable choices
 #   picks     options to offer first when the chat shows clickable choices (at most 4 are shown)
+#   options   the clickable options, as BSR words them: label, value, description (at most 4;
+#             the chat adds "Other" for a typed answer). Without them the Hub makes options
+#             from the pipeline's own choices.
 #   remember  next time, suggest the person's last answer (kept privately in their ~/.codespring)
 # `see` lists Knowledge pages that explain the choices.
 
 pipeline: bsr/rnaseq
-intro: Before I plan this, a few quick choices. Say yes to take my suggestions, or change any of them.
+intro: Before I plan this, a few quick choices. Nothing runs until you've seen the full plan and said go.
 see: [kb:bsr/guidance/codespring-pipelines]
 questions:
   - id: project
     label: Project
-    ask: What should we call this project? It names the results folder.
+    ask: What would you like to call this project? It names the results folder and the project in CodeSpringApp. Pick one, or type your own under Other.
     suggest: dataset_name
     required: true
   - id: genome
@@ -38,41 +47,82 @@ questions:
     suggest: organism
     required: true
     remember: true
+  - id: groups
+    label: Sample groups
+    header: Groups
+    ask: Your samples have no groups yet. Which groups are they in? These come from the sample names; pick one or tell me.
   - id: deseq2_column
     label: Compare by
-    ask: Which sample-sheet column holds the groups to compare? Leave it empty to skip differential expression.
+    header: Compare by
+    ask: Which sample-sheet column holds the groups to compare?
     suggest: group_column
   - id: deseq2_reference
     label: Control group
-    ask: Which group is the control, the one the others are compared against?
+    header: Control
+    ask: Which group is the control, the baseline the others are compared against?
     suggest: control_group
     when: deseq2_column
   - id: deseq2_comparisons
     label: Comparisons
-    ask: Compare every other group against the control, or only some of them?
+    header: Comparisons
+    ask: Which comparisons should differential expression make?
     suggest: {value: [], say: every other group against the control}
     when: deseq2_column
   - id: deseq2_covariates
     label: Also account for
     header: Covariates
-    ask: Is there anything else to account for, such as batch or sex? Only columns in the sample sheet can be used.
+    ask: Is there anything else to account for, such as a patient, mouse or batch the samples share?
     when: deseq2_column
   - id: gsea_sets
     label: Pathway analysis (GSEA)
-    header: GSEA
-    ask: Should we run pathway analysis (GSEA) on the results? If so, which gene-set libraries (up to 6)?
+    header: Pathways
+    ask: Which pathway gene sets should the pathway analysis use? Pick as many as you like (up to 6), or none.
     suggest: default
     when: deseq2_column
-    picks: [MSigDB_Hallmark_2020, GO_Biological_Process_2025, Reactome_Pathways_2024]
     remember: true
-  - id: quantifiers
-    label: Extra quantifiers
-    header: Quantifiers
-    ask: Do you also want the optional RSEM or Kallisto quantifiers?
-    suggest: default
+    options:
+      - label: MSigDB Hallmark
+        value: MSigDB_Hallmark_2020
+        description: 50 well-defined biological states and processes. A good place to start.
+      - label: GO Biological Process
+        value: GO_Biological_Process_2025
+        description: Broad and detailed. Expect a long list of results.
+      - label: Reactome
+        value: Reactome_Pathways_2024
+        description: Curated signaling and metabolic pathways.
+      - label: No pathway analysis
+        value: []
+        description: Differential expression only. Other gene sets (KEGG and more) can be typed under Other.
+  - id: extras
+    label: Optional tools
+    header: Extras
+    ask: Would you like any optional tools as well? Pick any, or none.
+    suggest: {value: {}, say: the standard run}
     remember: true
+    labels: {quantifiers: Extra quantifiers, fastqc_raw: Quality check of untrimmed reads}
+    options:
+      - label: None, the standard run
+        value: {}
+        description: Gene counts from featureCounts only. This is what most projects need.
+      - label: RSEM
+        value: {quantifiers: [rsem]}
+        description: Gene and transcript estimates from the alignments. Adds some time.
+      - label: Kallisto
+        value: {quantifiers: [kallisto]}
+        description: Fast transcript-level estimates straight from the reads.
+      - label: FastQC on untrimmed reads
+        value: {fastqc_raw: true}
+        description: Also checks read quality before trimming, to compare with after.
   - id: run_mode
     label: Run mode
-    ask: Run all steps straight through, or pause after each step so you can check it?
+    header: Run mode
+    ask: How would you like it to run?
     suggest: {value: all}
     remember: true
+    options:
+      - label: All at once
+        value: all
+        description: Every step runs in order. Ask me how it's going any time.
+      - label: One step at a time
+        value: step
+        description: It stops after each step so you can check it before going on.

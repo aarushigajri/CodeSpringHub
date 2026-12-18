@@ -192,6 +192,8 @@ def _form(pipeline: str, dataset_id: str | None, ctx: Context) -> Any:
         card = data.get(cfg, user, dataset_id) if dataset_id else None
         m = csp.describe(cfg, pipeline)
         qs = questions.build(cfg, user, m, card)
+        if not questions.form_fits(qs):
+            return None  # the samples need grouping first: asked in clickable rounds in the chat
         return Elicit(questions.FORM_MESSAGE.format(pipeline=pipeline), questions.form_model(qs))
     except Exception:  # noqa: BLE001 - a form is a nicety; the chat questions still work
         return None

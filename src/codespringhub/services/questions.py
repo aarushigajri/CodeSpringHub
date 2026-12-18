@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections import Counter
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal
@@ -27,7 +28,7 @@ from ..core import user_space
 from ..core.config import Settings
 from . import data, runs
 
-SPECIAL = ("project", "run_mode")
+SPECIAL = ("project", "run_mode", "groups", "extras")
 SUGGEST_KINDS = ("dataset_name", "organism", "group_column", "control_group", "default")
 CONTROL_WORDS = (
     "control",
@@ -122,11 +123,11 @@ def spec_for(cfg: Settings, m: dict[str, Any]) -> dict[str, Any]:
 # ---- what the dataset says ----------------------------------------------------------------------
 
 
-def sample_groups(card: data.Card | None, m: dict[str, Any]) -> tuple[int, dict[str, list[str]]]:
-    """(number of samples, {column: its groups}) from the dataset's sample sheet, if it has one."""
+def sample_groups(card: data.Card | None, m: dict[str, Any]) -> tuple[list[str], dict[str, list[str]]]:
+    """(sample names, {column: its groups}) from the dataset's sample sheet, else its FASTQ names."""
     sheet_decl = (m.get("inputs") or {}).get("samplesheet")
     if card is None or not sheet_decl:
-        return 0, {}
+        return [], {}
     columns = sheet_decl.get("columns") or {}
     entries, _ = data.walk(card)
     sheet = runs.find_sheet(entries, columns)
@@ -141,9 +142,53 @@ def sample_groups(card: data.Card | None, m: dict[str, Any]) -> tuple[int, dict[
         for k, v in runs._group_columns(r, columns).items():
             levels.setdefault(k, set()).add(v)
     # A column is a grouping if it splits the samples into 2 or more groups and some samples share one.
-    return len(rows), {
+    return [str(r.get("sample", "")) for r in rows], {
         k: sorted(v) for k, v in levels.items() if 2 <= len(v) < len(rows) and k.lower() not in NOT_GROUPS
     }
+
+
+REPLICATE_END = re.compile(r"[_\-.\s]*(?:rep|replicate|r)?\d+$", re.IGNORECASE)
+
+
+def name_groupings(names: list[str]) -> list[dict[str, Any]]:
+    """Ways the sample names split the samples into groups, most likely first (at most 3).
+
+    Tried: each name without its replicate number (WT1, WT2, KO1 -> WT, KO), and each part of
+    names made of the same number of parts (Pt1_ecto, Pt1_euto -> Pt1/Pt2.. and ecto/euto). A split
+    counts if it makes 2 or more groups and some samples share a group. These are only proposals:
+    the person picks one (or types their own) before anything is planned.
+    """
+    n = len(names)
+    found: list[dict[str, Any]] = []
+    seen: set[frozenset[frozenset[str]]] = set()
+
+    def add(how: str, mapping: dict[str, str], part: int | None) -> None:
+        sizes = Counter(mapping.values())
+        if not 2 <= len(sizes) < n:
+            return
+        shape = frozenset(frozenset(s for s in names if mapping[s] == g) for g in sizes)
+        if shape in seen:
+            return
+        seen.add(shape)
+        found.append({"from": how, "groups": mapping, "part": part, "sizes": dict(sorted(sizes.items()))})
+
+    if n < 3 or len(set(names)) < n:
+        return []
+    add("the names without their replicate number", {s: REPLICATE_END.sub("", s) or s for s in names}, None)
+    parts = [[x for x in re.split(r"[_\-.\s]+", s) if x] for s in names]
+    if len({len(p) for p in parts}) == 1 and len(parts[0]) > 1:
+        for i in range(len(parts[0])):
+            if all(p[i].isdigit() for p in parts):
+                continue
+            add(f"part {i + 1} of the names", {s: p[i] for s, p in zip(names, parts, strict=True)}, i + 1)
+            add(
+                f"part {i + 1} of the names, without its number",
+                {s: REPLICATE_END.sub("", p[i]) or p[i] for s, p in zip(names, parts, strict=True)},
+                i + 1,
+            )
+    # groups that all have replicates first, then fewer groups (a condition before a patient ID)
+    found.sort(key=lambda g: (min(g["sizes"].values()) < 2, len(g["sizes"])))
+    return found[:3]
 
 
 def _organism_genome(cfg: Settings, m: dict[str, Any], organism: str | None) -> str | None:
@@ -209,7 +254,12 @@ def remembered(cfg: Settings, user: str, pipeline_id: str) -> dict[str, Any]:
 
 def remember(cfg: Settings, user: str, m: dict[str, Any], spec: dict[str, Any]) -> None:
     """Keep the answers to `remember` questions for next time (best effort, the person's own file)."""
-    keep = [q["id"] for q in spec_for(cfg, m)["questions"] if q.get("remember")]
+    keep: list[str] = []
+    for q in spec_for(cfg, m)["questions"]:
+        if q.get("remember"):
+            keep += (
+                list(q["labels"]) if q["id"] == "extras" and isinstance(q.get("labels"), dict) else [q["id"]]
+            )
     if not keep:
         return
     path = _remember_path(cfg, user)
@@ -262,11 +312,15 @@ def build(cfg: Settings, user: str, m: dict[str, Any], card: data.Card | None) -
     spec = spec_for(cfg, m)
     params = m.get("params") or {}
     last = remembered(cfg, user, m["id"])
-    n_samples, groups = sample_groups(card, m)
+    names, groups = sample_groups(card, m)
+    n_samples = len(names)
     group_col = next(iter(groups)) if len(groups) == 1 else None
+    by_name = [] if groups else name_groupings(names)
     out = []
     for q in spec["questions"]:
         qid = q["id"]
+        if qid == "groups" and (groups or not names):
+            continue  # the sample sheet already has groups (or there are no samples to group)
         decl = params.get(qid) or {}
         item: dict[str, Any] = {
             "id": qid,
@@ -280,6 +334,10 @@ def build(cfg: Settings, user: str, m: dict[str, Any], card: data.Card | None) -
             item["header"] = str(q["header"])[:12]
         if isinstance(q.get("picks"), list):
             item["picks"] = list(q["picks"])
+        if isinstance(q.get("options"), list):
+            item["options"] = [o for o in q["options"] if isinstance(o, dict) and "label" in o]
+        if isinstance(q.get("labels"), dict):
+            item["labels"] = {str(k): str(v) for k, v in q["labels"].items()}
         if decl.get("help"):
             item["help"] = " ".join(str(decl["help"]).split())
         if decl.get("type"):
@@ -298,6 +356,10 @@ def build(cfg: Settings, user: str, m: dict[str, Any], card: data.Card | None) -
 
         value: Any = None
         source: str | None = None
+        if qid == "extras" and q.get("remember") and isinstance(q.get("labels"), dict):
+            mine = {k: last[k] for k in q["labels"] if k in last}
+            if mine:
+                item["remembered"] = mine
         if q.get("remember") and qid in last and (qid == "run_mode" or _valid(last[qid], decl)):
             value, source = last[qid], "your last run"
         else:
@@ -331,7 +393,9 @@ def build(cfg: Settings, user: str, m: dict[str, Any], card: data.Card | None) -
         "intro": spec["intro"],
         "questions": out,
         "samples": n_samples,
+        "sample_names": names,
         "group_columns": groups,
+        "name_groupings": by_name,
         "see": spec["see"],
         "source": spec["source"],
     }
@@ -363,14 +427,29 @@ def say(qs: dict[str, Any]) -> str:
         elif q["required"]:
             line += "\n   (needed)"
         choices = q.get("choices")
-        if isinstance(choices, list) and 1 < len(choices) <= 20 and q["id"] != "run_mode":
+        if q["id"] == "groups":
+            for i, g in enumerate(qs.get("name_groupings") or [], 1):
+                line += (
+                    f"\n   Option {i}: "
+                    + ", ".join(f"{k} ({v})" for k, v in g["sizes"].items())
+                    + f" (from {g['from']})"
+                )
+            line += "\n   Samples: " + ", ".join(qs.get("sample_names") or [])
+        elif q.get("options"):
+            line += "\n   Options: " + "; ".join(str(o["label"]) for o in q["options"])
+        elif isinstance(choices, list) and 1 < len(choices) <= 20 and q["id"] != "run_mode":
             line += "\n   Options: " + ", ".join(map(str, choices))
         elif isinstance(choices, dict):
             line += "\n   Groups: " + "; ".join(f"{c}: {', '.join(v)}" for c, v in choices.items())
         if q.get("when"):
             line += f"\n   (only if {next((x['label'] for x in qs['questions'] if x['id'] == q['when']), q['when'])} is set)"
         lines.append(line)
-    if not qs["group_columns"] and any(q["id"] == "deseq2_column" for q in qs["questions"]) and qs["samples"]:
+    if (
+        not qs["group_columns"]
+        and not any(q["id"] == "groups" for q in qs["questions"])
+        and any(q["id"] == "deseq2_column" for q in qs["questions"])
+        and qs["samples"]
+    ):
         lines.append(
             f"{n + 1}. Your samples ({qs['samples']}) have no groups yet. Which group is each sample in, "
             "for example WT or KO?"
@@ -383,13 +462,23 @@ def say(qs: dict[str, Any]) -> str:
 PER_ROUND = 3  # questions per round: fits Claude Code's AskUserQuestion and claude.ai's picker
 MAX_OPTIONS = 4  # options per question (the chat adds its own "Other" for typing an answer)
 HOW = (
-    "If you have a tool that shows the person clickable multiple-choice questions (such as AskUserQuestion "
-    "or ask_user_input), ask with it instead of showing `say`. First tell the person in a sentence or two "
-    "what will run on which data, and list `settled` as already decided. Then make one call per round in "
-    "`rounds` (ask `type_in` first, in plain words, since later rounds may depend on it), using each question's header, question, multi_select and options as given (the suggested "
-    "option is first). Map each picked label back to its option's `value`; a typed answer is used as "
-    "given. Skip a question whose `when` question was answered with nothing, and adapt later options if "
-    "an earlier answer changes them (another column to compare means other groups). Without such a tool, show `say` word for word."
+    "Ask these as clickable choices, as BSR's v1 did. If you have a tool that shows the person "
+    "multiple-choice questions (AskUserQuestion, ask_user_input or similar), use it: never write the "
+    "questions out as a list when you have one. First say in one sentence what will run on which data, "
+    "and name `settled` as already decided. Then make one call per round in `rounds`, in order, waiting "
+    "for each answer: use each question's header, question, multi_select and options exactly as given "
+    "(option label and description; the recommended option is first; the chat adds 'Other' for a typed "
+    "answer). Map each picked label to its option's `value`; for a multi_select question the answer "
+    "is every picked value together (an empty list alone means none); a typed answer is used as typed. "
+    "Dependent questions: when a question has `options_by`, use the list under the key of the option "
+    "picked for the question named in `by` (the `key` of that option, or the picked value itself); if "
+    "that list has one option, take it without asking; skip a question whose `when` question was "
+    "answered with nothing. Building the sample sheet: the `groups` answer is the `groups` argument of "
+    "run_plan as is (each sample's columns), with deseq2_column 'condition'; a covariate option with "
+    "`adds` adds that column to each sample in groups and its name to deseq2_covariates. An `extras` "
+    "option's value is run_plan params: merge every picked one (lists are joined). An option whose value "
+    "is null means ask in plain words and wait. Ask `type_in` in plain words only after the rounds. "
+    "Without a multiple-choice tool, show `say` word for word."
 )
 
 
@@ -403,117 +492,323 @@ def _short(label: str, most: int = 12) -> str:
     return out or label[:most]
 
 
-def _word(v: Any, q: dict[str, Any], ref: str | None) -> str | None:
-    """How to say one option, where `show` alone wouldn't say it well."""
-    if q["id"] == "deseq2_column" and v == "":
-        return "Skip differential expression"
-    if q["id"] == "deseq2_comparisons" and isinstance(v, list):
-        return (
-            f"only {', '.join(v)} vs {ref or 'the control'}" if v else "every other group against the control"
-        )
-    if q.get("suggested_say") and v == q.get("suggested"):
-        return str(q["suggested_say"])
-    return None
+def _picked(value: Any, sugg: Any, multi: bool) -> bool:
+    if isinstance(sugg, dict) or isinstance(value, dict):
+        return bool(value == sugg)
+    if multi and isinstance(sugg, list) and isinstance(value, list):
+        return (bool(value) and all(v in sugg for v in value)) or value == sugg
+    if multi and isinstance(sugg, list):
+        return value in sugg
+    return bool(value == sugg)
 
 
-def _option(value: Any, q: dict[str, Any], say_as: str | None = None) -> dict[str, Any]:
-    label = say_as or show(value)
-    opt: dict[str, Any] = {"label": label, "value": value}
+def _mark(opts: list[dict[str, Any]], q: dict[str, Any], multi: bool) -> list[dict[str, Any]]:
+    """Put the suggested option first, labelled (Recommended), with where the suggestion came from."""
+    if "suggested" not in q:
+        return opts
+    sugg = q["suggested"]
+    if sugg not in (None, "", [], {}) and not any(_picked(o.get("value"), sugg, multi) for o in opts):
+        # e.g. the person's last answer isn't among BSR's usual options: offer it as well
+        opts = [{"label": q.get("suggested_say") or show(sugg), "value": sugg}, *opts]
+    top, rest = [], []
+    for o in opts:
+        if _picked(o.get("value"), sugg, multi) and not o["label"].endswith(")"):
+            o = {**o, "label": o["label"] + " (Recommended)"}
+            src = str(q.get("suggested_from") or "")
+            if (
+                src
+                and src not in ("pipeline default", "BSR's usual choice")
+                and src not in o.get("description", "")
+            ):
+                o["description"] = (o.get("description", "") + " Suggested from " + src + ".").strip()
+            top.append(o)
+        else:
+            rest.append(o)
+    return top + rest
+
+
+def _sample_list(names: list[str], most: int = 4) -> str:
+    return ", ".join(names[:most]) + (f" and {len(names) - most} more" if len(names) > most else "")
+
+
+def _group_option(i: int, g: dict[str, Any]) -> dict[str, Any]:
+    sizes = g["sizes"]
+    label = ", ".join(f"{k} ({v})" for k, v in sizes.items())
+    first = next(iter(sizes))
+    eg = [s for s, v in g["groups"].items() if v == first]
+    return {
+        "key": str(i),
+        "label": label if len(label) <= 60 else label[:57] + "...",
+        "description": f"From {g['from']}; for example {first}: {_sample_list(eg, 3)}.",
+        "value": {s: {"condition": v} for s, v in g["groups"].items()},
+    }
+
+
+def _ref_options(levels: list[str]) -> list[dict[str, Any]]:
+    ctl = _control(levels)
+    ordered = ([ctl] if ctl else []) + [v for v in levels if v != ctl]
+    opts = [
+        {"label": v, "value": v, "description": "The baseline the other groups are compared against."}
+        for v in ordered[:MAX_OPTIONS]
+    ]
+    if ctl:
+        opts[0] = {**opts[0], "label": ctl + " (Recommended)", "description": "Looks like a control."}
+    return opts
+
+
+def _comparison_options(levels: list[str], ref: str | None) -> list[dict[str, Any]]:
+    if len(levels) == 2:
+        return [
+            {
+                "label": "The other group vs the control",
+                "value": [],
+                "description": f"{levels[0]} and {levels[1]}: one comparison.",
+            }
+        ]
+    others = [v for v in levels if v != ref]
+    opts: list[dict[str, Any]] = [
+        {
+            "label": "Every other group vs the control (Recommended)",
+            "value": [],
+            "description": ", ".join(others) + f" each against {ref or 'the control'}.",
+        }
+    ]
+    if len(others) > 1:
+        opts += [
+            {"label": f"Only {o}", "value": [o], "description": f"{o} against {ref or 'the control'} only."}
+            for o in others[: MAX_OPTIONS - 1]
+        ]
+    return opts
+
+
+def _generic(q: dict[str, Any]) -> tuple[list[dict[str, Any]], bool]:
+    """Options for a question the file gives no options for: from the pipeline's own choices."""
+    kind, choices = q.get("type"), q.get("choices")
+    multi = kind == "list"
+    if q["id"] == "run_mode":
+        values: list[Any] = list(RUN_MODES)
+    elif kind == "bool":
+        values = [True, False]
+    elif isinstance(choices, list):
+        values = list(choices)
+    else:
+        values = []
     sugg = q.get("suggested")
-    if "suggested" in q and (value == sugg or (isinstance(sugg, list) and sugg and value in sugg)):
-        opt["label"] = label + " (suggested)"
-        if q.get("suggested_from"):
-            opt["description"] = "Suggested from " + q["suggested_from"]
-    return opt
-
-
-def _values(q: dict[str, Any], qs: dict[str, Any], group_col: str | None) -> tuple[list[Any], bool]:
-    """(candidate answers, more than one may be picked) for one question."""
-    qid, choices, kind = q["id"], q.get("choices"), q.get("type")
-    groups = qs["group_columns"]
-    if qid == "run_mode":
-        return list(RUN_MODES), False
-    if qid == "deseq2_column":
-        return [*groups, ""], False  # "" = skip differential expression
-    if qid == "deseq2_reference":
-        return list(groups.get(group_col or "", [])), False
-    if qid == "deseq2_comparisons":
-        ref = q.get("_reference")
-        others = [g for g in groups.get(group_col or "", []) if g != ref]
-        return [[]] + ([[g] for g in others] if len(others) > 1 else []), False
-    if qid == "deseq2_covariates":
-        return [c for c in groups if c != group_col], True
-    if kind == "bool":
-        return [True, False], False
-    if isinstance(choices, list):
-        return list(choices), kind == "list"
-    return [], kind == "list"
+    if "suggested" in q and not multi and sugg not in values and sugg not in (None, ""):
+        values = [sugg, *values]
+    if multi and isinstance(sugg, list):
+        values = [*sugg, *[p for p in q.get("picks", []) if p not in sugg], *values]
+    elif multi:
+        values = [*q.get("picks", []), *values]
+    seen: list[Any] = []
+    for v in values:
+        if v not in seen:
+            seen.append(v)
+    if q["id"] == "genome" and isinstance(sugg, str) and "_" in sugg:
+        kind = sugg.split("_", 1)[0]  # the suggested reference's organism first
+        seen.sort(key=lambda v: not str(v).startswith(kind + "_"))
+    opts = [{"label": show(v), "value": v} for v in seen]
+    if multi:
+        opts = [{"label": "None", "value": []}, *opts]
+    return opts, multi
 
 
 def picker(qs: dict[str, Any]) -> dict[str, Any]:
-    """The questions as rounds of clickable choices, for a chat that has a multiple-choice tool.
+    """The questions as rounds of clickable choices (v1's way), for a chat with a multiple-choice tool.
 
-    Each question has 2 to 4 options, the suggested one first. A question with nothing to choose
-    between is told (in `settled`), not asked; one with no options at all is typed (in `type_in`).
+    Each asked question has 2 to 4 options with descriptions, the recommended one first. Questions that
+    depend on an earlier answer carry `options_by`. One with nothing to choose between is told
+    (`settled`); one with no options at all is typed (`type_in`).
     """
     by_id = {q["id"]: q for q in qs["questions"]}
-    group_col = (by_id.get("deseq2_column") or {}).get("suggested") or (
-        next(iter(qs["group_columns"])) if len(qs["group_columns"]) == 1 else None
+    sheet = qs["group_columns"]
+    named = qs.get("name_groupings") or []
+    from_names = "groups" in by_id
+    col = (by_id.get("deseq2_column") or {}).get("suggested") or (
+        next(iter(sheet)) if len(sheet) == 1 else None
     )
-    ref = (by_id.get("deseq2_reference") or {}).get("suggested")
     asked: list[dict[str, Any]] = []
     settled: list[dict[str, Any]] = []
     type_in: list[dict[str, Any]] = []
+
+    def settle(q: dict[str, Any], value: Any, say: str) -> None:
+        settled.append({"id": q["id"], "label": q["label"], "value": value, "say": say})
+
     for q in qs["questions"]:
-        q = {**q, "_reference": ref}
-        values, multi = _values(q, qs, group_col)
-        has_sugg = "suggested" in q
-        sugg = q.get("suggested")
-        if multi:
-            # options are single values plus "none" ([]); the person may tick several
-            want = [*(sugg if isinstance(sugg, list) else []), *q.get("picks", []), *values]
-            seen: list[Any] = [[]]
-            for v in want:
-                if v in values and v not in seen:
-                    seen.append(v)
-        else:
-            want = ([sugg] if has_sugg else []) + list(q.get("picks", [])) + values
-            seen = []
-            for v in want:
-                if v not in seen and (v in values or (has_sugg and v == sugg)):
-                    seen.append(v)
-        if q["id"] == "project" and sugg:
-            seen = [sugg, f"{sugg}-{date.today().isoformat()}"]
-        seen = seen[:MAX_OPTIONS]
+        qid = q["id"]
+        multi = False
         item: dict[str, Any] = {
-            "id": q["id"],
+            "id": qid,
             "header": q.get("header") or _short(q["label"]),
             "question": q["ask"],
-            "multi_select": multi,
         }
         if q.get("when"):
             item["when"] = q["when"]
-        item["options"] = [_option(v, q, _word(v, q, ref)) for v in seen]
-        if len(seen) >= 2:
-            asked.append(item)
-        elif len(seen) == 1 and (
-            (has_sugg and seen[0] == sugg)
-            or (multi and seen == [[]] and (qs["group_columns"] or q["id"] != "deseq2_covariates"))
-        ):
-            settled.append(
-                {"id": q["id"], "label": q["label"], "value": seen[0], "say": item["options"][0]["label"]}
+        opts: list[dict[str, Any]]
+        if qid == "groups":
+            opts = [_group_option(i, g) for i, g in enumerate(named[: MAX_OPTIONS - 1], 1)]
+            if not opts:
+                type_in.append(
+                    {
+                        "id": qid,
+                        "label": q["label"],
+                        "question": q["ask"] + " Samples: " + _sample_list(qs["sample_names"], 12) + ".",
+                        "required": False,
+                    }
+                )
+                continue
+            opts.append(
+                {
+                    "label": "I'll tell you",
+                    "value": None,
+                    "description": "Say which samples go together, in a message.",
+                }
             )
+        elif qid == "deseq2_column" and from_names:
+            settle(q, "condition", "the groups you choose for the samples")
+            continue
+        elif qid == "deseq2_column":
+            opts = [{"label": c, "value": c, "description": "Groups: " + ", ".join(sheet[c])} for c in sheet]
+            opts = [
+                *opts[: MAX_OPTIONS - 1],
+                {"label": "Skip differential expression", "value": "", "description": "Counts only."},
+            ]
+        elif qid in ("deseq2_reference", "deseq2_comparisons"):
+            sets = (
+                {str(i): sorted(g["sizes"]) for i, g in enumerate(named[: MAX_OPTIONS - 1], 1)}
+                if from_names
+                else dict(sheet)
+            )
+            if not sets:
+                continue  # nothing to compare yet: the groups are typed first
+            make = (
+                _ref_options
+                if qid == "deseq2_reference"
+                else (lambda lv: _comparison_options(lv, _control(lv)))
+            )
+            item["by"] = "groups" if from_names else "deseq2_column"
+            item["options_by"] = {k: make(v) for k, v in sets.items()}
+            first = "1" if from_names else (col or next(iter(sets)))
+            opts = item["options_by"].get(first) or next(iter(item["options_by"].values()))
+            if all(len(v) == 1 for v in item["options_by"].values()):
+                settle(q, opts[0]["value"], opts[0]["label"].replace(" (Recommended)", ""))
+                continue
+            item["multi_select"] = False
+            item["options"] = opts
+            asked.append(item)  # even if this grouping's list has one option: another's may not
+            continue
+        elif qid == "deseq2_covariates":
+            multi = True
+            opts = [
+                {"label": "None (Recommended)", "value": [], "description": "Compare the groups as they are."}
+            ]
+            if from_names:
+                # never the grouping picked for the comparison: one list per groups answer
+                by_key: dict[str, list[dict[str, Any]]] = {}
+                for i in range(1, len(named[: MAX_OPTIONS - 1]) + 1):
+                    extra = []
+                    for j, g in enumerate(named, 1):
+                        if j == i or g["part"] is None:
+                            continue
+                        name = f"names_part{g['part']}"
+                        extra.append(
+                            {
+                                "label": ", ".join(g["sizes"])
+                                if len(g["sizes"]) <= 4
+                                else f"part {g['part']} of the names",
+                                "value": [name],
+                                "adds": {name: g["groups"]},
+                                "description": f"From {g['from']}, e.g. a patient, mouse or batch. "
+                                "Pick it if samples were collected in pairs or batches.",
+                            }
+                        )
+                    by_key[str(i)] = [opts[0], *extra][:MAX_OPTIONS]
+                if all(len(v) == 1 for v in by_key.values()):
+                    settle(q, [], "nothing else")
+                    continue
+                item.update(by="groups", options_by=by_key, multi_select=True, options=by_key.get("1", opts))
+                asked.append(item)
+                continue
+            else:
+                opts += [
+                    {"label": c, "value": [c], "description": "Groups: " + ", ".join(sheet[c])}
+                    for c in sheet
+                    if c != col
+                ]
+            if len(opts) == 1:
+                settle(q, [], "nothing else")
+                continue
+        elif q.get("options"):
+            multi = bool(q.get("multi_select", q.get("type") == "list" or qid == "extras"))
+            opts = [dict(o) for o in q["options"] if o.get("value", "") is None or _valid_option(o, q)]
+            if qid == "extras" and q.get("remembered"):
+                mine = q["remembered"]
+                for o in opts:
+                    v = o.get("value") or {}
+                    if v and all(
+                        mine.get(k) == x or (isinstance(x, list) and set(x) <= set(mine.get(k) or []))
+                        for k, x in v.items()
+                    ):
+                        o["label"] += " (your last run)"
         else:
-            type_in.append(
-                {"id": q["id"], "label": q["label"], "question": q["ask"], "required": q["required"]}
+            opts, multi = _generic(q)
+        if qid == "project":
+            sugg = q.get("suggested")
+            opts = (
+                [
+                    {"label": str(sugg), "value": sugg, "description": "From your dataset's name."},
+                    {
+                        "label": f"{sugg}-{date.today().isoformat()}",
+                        "value": f"{sugg}-{date.today().isoformat()}",
+                        "description": "With today's date, to keep runs apart.",
+                    },
+                ]
+                if sugg
+                else []
             )
-    rounds = [asked[i : i + PER_ROUND] for i in range(0, len(asked), PER_ROUND)]
+            if not opts:
+                type_in.append({"id": qid, "label": q["label"], "question": q["ask"], "required": True})
+                continue
+        opts = _mark(opts, q, multi)[:MAX_OPTIONS]
+        item["multi_select"] = multi
+        item["options"] = opts
+        if len(opts) >= 2:
+            asked.append(item)
+        elif len(opts) == 1:
+            settle(q, opts[0]["value"], opts[0]["label"].replace(" (Recommended)", ""))
+        else:
+            type_in.append({"id": qid, "label": q["label"], "question": q["ask"], "required": q["required"]})
+
+    # rounds of up to PER_ROUND; a question never shares a round with the one it depends on
+    rounds: list[list[dict[str, Any]]] = []
+    for item in asked:
+        needs = {item.get("by"), item.get("when")} - {None}
+        if not rounds or len(rounds[-1]) >= PER_ROUND or needs & {x["id"] for x in rounds[-1]}:
+            rounds.append([])
+        rounds[-1].append(item)
     return {"how": HOW, "rounds": rounds, "settled": settled, "type_in": type_in}
+
+
+def _valid_option(o: dict[str, Any], q: dict[str, Any]) -> bool:
+    """A file option is offered only if the pipeline still accepts its value."""
+    v = o.get("value")
+    choices = q.get("choices")
+    if q["id"] == "extras" or not isinstance(choices, list):
+        return True
+    values = v if isinstance(v, list) else [v]
+    return all(x in choices for x in values)
 
 
 def labels(cfg: Settings, m: dict[str, Any]) -> dict[str, str]:
     """{question id: label}, for the plan's "Your choices"."""
-    return {q["id"]: str(q.get("label") or q["id"]) for q in spec_for(cfg, m)["questions"]}
+    out: dict[str, str] = {}
+    for q in spec_for(cfg, m)["questions"]:
+        if q["id"] in ("groups", "extras"):
+            if isinstance(q.get("labels"), dict):
+                out.update({str(k): str(v) for k, v in q["labels"].items()})
+            continue
+        out[q["id"]] = str(q.get("label") or q["id"])
+    return out
 
 
 def worded(cfg: Settings, m: dict[str, Any]) -> dict[str, tuple[Any, str]]:
@@ -539,6 +834,16 @@ def _enum(values: list[Any]) -> Any:
     return Literal[tuple(str(v) for v in values)]
 
 
+def form_fits(qs: dict[str, Any]) -> bool:
+    """A one-page form can't change the control's options after a grouping is picked, so when the
+    samples still need grouping (the `groups` question) the chat asks in rounds instead."""
+    return not any(q["id"] == "groups" for q in qs["questions"])
+
+
+def _extras_options(q: dict[str, Any]) -> list[dict[str, Any]]:
+    return [o for o in q.get("options") or [] if isinstance(o.get("value"), dict) and o["value"]]
+
+
 def form_fields(qs: dict[str, Any]) -> dict[str, tuple[Any, Any]]:
     """{question id: (type, Field)} for an elicitation form: suggestions as defaults, choices as lists."""
     from pydantic import Field
@@ -554,6 +859,25 @@ def form_fields(qs: dict[str, Any]) -> dict[str, tuple[Any, Any]]:
         qid, kind = q["id"], q.get("type")
         sugg = q.get("suggested")
         meta: dict[str, Any] = {"title": q["label"], "description": q["ask"]}
+        if qid == "groups":
+            continue  # see form_fits
+        if qid == "extras":
+            opts = _extras_options(q)
+            if opts:
+                mine = q.get("remembered") or {}
+                ticked = [
+                    o["label"]
+                    for o in opts
+                    if all(
+                        mine.get(k) == x or (isinstance(x, list) and set(x) <= set(mine.get(k) or []))
+                        for k, x in o["value"].items()
+                    )
+                ]
+                meta["description"] = (
+                    q["ask"] + " " + " ".join(f"{o['label']}: {o.get('description', '')}" for o in opts)
+                )
+                fields[qid] = (list[_enum([o["label"] for o in opts])], Field(default=ticked, **meta))  # type: ignore[misc]
+            continue
         choices = q.get("choices") if isinstance(q.get("choices"), list) else None
         if qid == "deseq2_column" and groups:
             choices = [*groups, SKIP]
@@ -605,8 +929,20 @@ def form_answers(qs: dict[str, Any], content: dict[str, Any]) -> dict[str, Any]:
     project = str(content.get("project") or "").strip() or None
     run_mode = content.get("run_mode") or "all"
     params: dict[str, Any] = {}
+    extras = next((q for q in qs["questions"] if q["id"] == "extras"), None)
     for qid, v in content.items():
         if qid in ("project", "run_mode"):
+            continue
+        if qid == "extras" and extras is not None:
+            for o in _extras_options(extras):
+                if o["label"] in (v or []):
+                    for k, x in o["value"].items():
+                        old = params.get(k)
+                        params[k] = (
+                            [*old, *[i for i in x if i not in old]]
+                            if isinstance(old, list) and isinstance(x, list)
+                            else x
+                        )
             continue
         if qid == "deseq2_column" and v == SKIP:
             v = ""
@@ -623,6 +959,8 @@ def form_answers(qs: dict[str, Any], content: dict[str, Any]) -> dict[str, Any]:
 
 def say_answers(qs: dict[str, Any], answers: dict[str, Any]) -> str:
     labels_ = {q["id"]: q["label"] for q in qs["questions"]}
+    for q in qs["questions"]:
+        labels_.update(q.get("labels") or {})
     lines = ["Your choices:", f"- {labels_.get('project', 'Project')}: {answers['project']}"]
     for qid, v in answers["params"].items():
         lines.append(f"- {labels_.get(qid, qid)}: {show(v)}")
