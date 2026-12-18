@@ -80,6 +80,12 @@ All notable changes, newest first. Versions follow semantic versioning (decision
   a numbered list. A question with nothing to choose between is told (`settled`), one with no options
   is asked in words (`type_in`); `say` stays as the fallback. Question files may set a short `header`
   and `picks` (options to offer first); bsr-rnaseq.yaml picks Hallmark, GO BP and Reactome for GSEA.
+- Run questions as a form: when the chat app declares MCP form elicitation (the Claude desktop and web
+  chat on spec 2026-07-28, Claude Code), run_questions asks the person in a form the app draws itself,
+  with the suggestions filled in and choices as dropdowns and checkboxes, so it no longer depends on
+  Claude choosing a picker. Their answers come back as `data.answers` ({project, params, run_mode})
+  with a "Your choices" `say`, and `next` sends Claude straight to run_plan. No form support, a
+  declined or timed-out form, or any error falls back to the chat questions as before.
 - Connect page (/connect) replaces the Settings card: status, the five steps, what changes on the
   laptop, other ways (by hand, Claude Code), privacy. claude_done now opens it. claude_config also
   returns the preference line, where to paste it and a marker; the launcher copies the line to the

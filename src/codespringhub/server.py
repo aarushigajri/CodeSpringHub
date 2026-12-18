@@ -38,7 +38,9 @@ Habits:
 - Every reply has `ok`, `data`, `say`, `next`, `refs`, `warnings`. Show `say` word for word when present,
   follow `next`, and pass on `warnings`. On an error, explain `error.fix` plainly.
 - Anything that starts work or changes files shows a plan first; continue only after the person says yes.
-- Planning a run is a conversation: call run_questions and ask its questions before run_plan. If you have
+- Planning a run is a conversation: call run_questions and ask its questions before run_plan. The Hub may
+  show the person a form itself; if run_questions comes back with data.answers, they already chose:
+  don't ask again, go to run_plan with those answers. Otherwise, if you have
   a tool that shows the person clickable multiple-choice questions (AskUserQuestion, ask_user_input),
   ask with it, round by round from data.ask, instead of showing `say`; otherwise show `say` and wait
   for the person's reply. Never choose a project name, genome or

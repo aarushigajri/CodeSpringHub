@@ -19,7 +19,7 @@ import os
 import re
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 
@@ -524,3 +524,107 @@ def worded(cfg: Settings, m: dict[str, Any]) -> dict[str, tuple[Any, str]]:
         if isinstance(how, dict) and "value" in how and how.get("say"):
             out[q["id"]] = (how["value"], str(how["say"]))
     return out
+
+
+# ---- the questions as a form the chat app draws (MCP elicitation) -------------------------------
+
+SKIP = "skip"  # the "don't compare" choice for deseq2_column (an empty string can't be picked in a form)
+FORM_MESSAGE = (
+    "A few choices before BSR's Agent plans your {pipeline} run. The suggested answers are filled in; "
+    "change any you like. Nothing starts until you've seen the plan and said yes."
+)
+
+
+def _enum(values: list[Any]) -> Any:
+    return Literal[tuple(str(v) for v in values)]
+
+
+def form_fields(qs: dict[str, Any]) -> dict[str, tuple[Any, Any]]:
+    """{question id: (type, Field)} for an elicitation form: suggestions as defaults, choices as lists."""
+    from pydantic import Field
+
+    by_id = {q["id"]: q for q in qs["questions"]}
+    groups: dict[str, list[str]] = qs["group_columns"]
+    group_col = (by_id.get("deseq2_column") or {}).get("suggested") or (
+        next(iter(groups)) if len(groups) == 1 else None
+    )
+    ref = (by_id.get("deseq2_reference") or {}).get("suggested")
+    fields: dict[str, tuple[Any, Any]] = {}
+    for q in qs["questions"]:
+        qid, kind = q["id"], q.get("type")
+        sugg = q.get("suggested")
+        meta: dict[str, Any] = {"title": q["label"], "description": q["ask"]}
+        choices = q.get("choices") if isinstance(q.get("choices"), list) else None
+        if qid == "deseq2_column" and groups:
+            choices = [*groups, SKIP]
+            sugg = sugg or SKIP
+        elif qid == "deseq2_reference" and group_col in groups:
+            choices = groups[group_col]
+        elif qid == "deseq2_comparisons":
+            others = [g for g in groups.get(group_col or "", []) if g != ref]
+            if len(others) < 2:
+                continue  # one comparison at most: nothing to choose
+            choices = others
+            meta["description"] = "Leave all unticked to compare every other group against the control."
+        elif qid == "deseq2_covariates":
+            choices = [c for c in groups if c != group_col]
+            if groups and not choices:
+                continue  # no other column to account for
+        if kind == "bool":
+            fields[qid] = (bool, Field(default=bool(sugg), **meta))
+        elif kind == "list" and choices:
+            limit = 6 if qid == "gsea_sets" else None
+            default = [str(v) for v in (sugg or []) if v in choices]
+            fields[qid] = (list[_enum(choices)], Field(default=default, max_length=limit, **meta))  # type: ignore[misc]
+        elif choices:
+            if sugg in choices:
+                fields[qid] = (_enum(choices), Field(default=str(sugg), **meta))
+            elif q["required"]:
+                fields[qid] = (_enum(choices), Field(**meta))
+            else:
+                fields[qid] = (_enum(choices) | None, Field(default=None, **meta))
+        elif kind == "list":
+            meta["description"] = q["ask"] + " Separate several with commas."
+            fields[qid] = (str, Field(default=", ".join(map(str, sugg or [])), **meta))
+        elif sugg not in (None, "") or not q["required"]:
+            fields[qid] = (str, Field(default="" if sugg is None else str(sugg), **meta))
+        else:
+            fields[qid] = (str, Field(min_length=1, **meta))
+    return fields
+
+
+def form_model(qs: dict[str, Any]) -> Any:
+    from pydantic import create_model
+
+    return create_model("RunChoices", **form_fields(qs))  # type: ignore[call-overload]
+
+
+def form_answers(qs: dict[str, Any], content: dict[str, Any]) -> dict[str, Any]:
+    """The form's answers as run_plan's arguments: {project, params, run_mode}."""
+    types_ = {q["id"]: q.get("type") for q in qs["questions"]}
+    project = str(content.get("project") or "").strip() or None
+    run_mode = content.get("run_mode") or "all"
+    params: dict[str, Any] = {}
+    for qid, v in content.items():
+        if qid in ("project", "run_mode"):
+            continue
+        if qid == "deseq2_column" and v == SKIP:
+            v = ""
+        if types_.get(qid) == "list" and isinstance(v, str):
+            v = [s.strip() for s in v.split(",") if s.strip()]
+        if v in ("", None):
+            continue
+        params[qid] = v
+    if not params.get("deseq2_column"):
+        for k in ("deseq2_reference", "deseq2_comparisons", "deseq2_covariates", "gsea_sets"):
+            params.pop(k, None)
+    return {"project": project, "params": params, "run_mode": run_mode}
+
+
+def say_answers(qs: dict[str, Any], answers: dict[str, Any]) -> str:
+    labels_ = {q["id"]: q["label"] for q in qs["questions"]}
+    lines = ["Your choices:", f"- {labels_.get('project', 'Project')}: {answers['project']}"]
+    for qid, v in answers["params"].items():
+        lines.append(f"- {labels_.get(qid, qid)}: {show(v)}")
+    lines.append(f"- {labels_.get('run_mode', 'Run mode')}: {show(answers['run_mode'])}")
+    return "\n".join(lines)

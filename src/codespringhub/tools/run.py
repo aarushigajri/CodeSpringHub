@@ -14,7 +14,11 @@ from __future__ import annotations
 
 import datetime as dt
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
+
+from mcp.server.elicitation import AcceptedElicitation, ElicitationResult
+from mcp.server.mcpserver.context import Context
+from mcp.server.mcpserver.resolve import Elicit, Resolve
 
 from ..core import plans
 from ..core.config import settings
@@ -172,21 +176,76 @@ def _ask(
     )
 
 
+def _form(pipeline: str, dataset_id: str | None, ctx: Context) -> Any:
+    """Ask in a form the chat app draws itself (MCP elicitation), when the app can show one.
+
+    Returns None (no form) when the app didn't declare form elicitation or anything goes wrong, so
+    run_questions falls back to asking in the chat.
+    """
+    try:
+        caps = ctx.client_capabilities
+        el = caps.elicitation if caps is not None else None
+        if el is None or (el.form is None and el.url is not None):
+            return None
+        cfg = settings()
+        user = current_user()
+        card = data.get(cfg, user, dataset_id) if dataset_id else None
+        m = csp.describe(cfg, pipeline)
+        qs = questions.build(cfg, user, m, card)
+        return Elicit(questions.FORM_MESSAGE.format(pipeline=pipeline), questions.form_model(qs))
+    except Exception:  # noqa: BLE001 - a form is a nicety; the chat questions still work
+        return None
+
+
 @hub_tool(
     category="run",
     purpose="The choices to ask the person before planning a run (project name, genome, what to compare, "
     "extras, run mode), each with a suggested answer and where it came from. Changes nothing.",
-    use_when="once the pipeline and dataset are known, before run_plan. Ask with clickable choices "
-    "(data.ask) if your chat has a multiple-choice tool, otherwise show `say`; wait for the answers.",
+    use_when="once the pipeline and dataset are known, before run_plan. If the chat app can show forms, "
+    "the person answers in one here and the reply has data.answers: plan with them. Otherwise ask with "
+    "clickable choices (data.ask) if your chat has a multiple-choice tool, else show `say`; wait.",
     not_for="planning the run itself (run_plan, with the questions_id and the answers).",
     example='run_questions(pipeline="bsr/rnaseq", dataset_id="ds:jdoe/ppard-cd8")',
     log_args=("pipeline", "dataset_id"),
 )
-def run_questions(pipeline: str, dataset_id: str | None = None) -> dict[str, Any]:
+def run_questions(
+    pipeline: str,
+    dataset_id: str | None = None,
+    form: Annotated[ElicitationResult[Any], Resolve(_form)] = None,  # type: ignore[assignment]
+) -> dict[str, Any]:
     cfg = settings()
     user = current_user()
     card = data.get(cfg, user, dataset_id) if dataset_id else None
-    return _ask(cfg, user, pipeline, dataset_id, card)
+    reply = _ask(cfg, user, pipeline, dataset_id, card)
+    if not reply.get("ok"):
+        return reply
+    content = form.data if isinstance(form, AcceptedElicitation) else None
+    if content is not None:
+        return _answered(reply, content.model_dump() if hasattr(content, "model_dump") else dict(content))
+    if form is not None and getattr(form, "action", None) in ("decline", "cancel"):
+        reply.setdefault("warnings", []).append(
+            "The person closed the choices form without answering. Ask them in the chat instead."
+        )
+    return reply
+
+
+def _answered(reply: dict[str, Any], content: dict[str, Any]) -> dict[str, Any]:
+    """The person answered in the form the chat app drew: hand Claude their answers for run_plan."""
+    qs = reply["data"]
+    answers = questions.form_answers(qs, content)
+    qs["answers"] = answers
+    qs["answered_in_form"] = True
+    reply["say"] = questions.say_answers(qs, answers)
+    reply["next"] = [
+        {
+            "tool": "run_plan",
+            "why": "the person already chose in the form, so don't ask again: "
+            f"run_plan(pipeline, dataset_id, project={answers['project']!r}, params=data.answers.params, "
+            f"run_mode={answers['run_mode']!r}, questions_id={qs['questions_id']!r}) and show the plan. "
+            "If they left something needed blank, ask only that.",
+        }
+    ]
+    return reply
 
 
 def _asked(cfg: Any, user: str, questions_id: str | None, pipeline: str, dataset_id: str | None) -> bool:
