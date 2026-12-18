@@ -81,6 +81,7 @@ export type Dataset = {
   sensitive?: boolean;
   card_complete?: boolean;
   added?: string;
+  shared?: boolean;
   [k: string]: unknown;
 };
 

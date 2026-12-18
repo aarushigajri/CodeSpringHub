@@ -283,9 +283,9 @@ def test_questions_as_clickable_rounds(bsr_file, sheet_card, folder):  # noqa: F
     assert "deseq2_covariates" not in q and "deseq2_comparisons" not in q
 
 
-def test_picks_from_the_question_file_come_first(bsr_file, sheet_card):
+def test_file_options_only_if_the_pipeline_offers_them(bsr_file, sheet_card):
     q = _flat(_ask(run_questions(pipeline="bsr/rnaseq", dataset_id=sheet_card.id)))
-    # FULL offers only these two libraries; the file's picks lead
+    # FULL offers only Hallmark and KEGG: the file's GO BP and Reactome options are left out
     assert [o["value"] for o in q["gsea_sets"]["options"]] == [[], "MSigDB_Hallmark_2020"]
     # two group columns: the other one can be accounted for
     assert [o["value"] for o in q["deseq2_column"]["options"]] == ["condition", "batch", ""]
@@ -326,6 +326,17 @@ def _call_with_form(dataset_id, answer, mode):
     return anyio.run(go), seen
 
 
+def _consts(prop):
+    """A form field's choices, plain (enum) or titled (oneOf / items.anyOf)."""
+    p = prop.get("items", prop)
+    return p["enum"] if "enum" in p else [x["const"] for x in p.get("oneOf") or p.get("anyOf")]
+
+
+def _titles(prop):
+    p = prop.get("items", prop)
+    return {x["const"]: x["title"] for x in p.get("oneOf") or p.get("anyOf") or []}
+
+
 def _defaults(schema):
     return {k: v["default"] for k, v in schema["properties"].items() if "default" in v}
 
@@ -339,11 +350,15 @@ def test_form_answers_go_straight_to_plan(bsr_file, sheet_card, mode):
 
     r, seen = _call_with_form(sheet_card.id, answer, mode)
     props = seen["schema"]["properties"]
-    assert props["genome"]["enum"] == ["human_g50", "mouse_m39"]
+    assert _consts(props["genome"]) == ["mouse_m39", "human_g50"]  # the dataset's organism first
     assert props["genome"]["default"] == "mouse_m39" and props["project"]["default"] == "ppard-cd8"
-    assert props["deseq2_column"]["enum"] == ["condition", "batch", "skip"]
+    assert _consts(props["deseq2_column"]) == ["condition", "batch", "skip"]
+    assert _titles(props["deseq2_column"])["skip"] == "Skip differential expression"
+    # the same words as the chat's options
+    assert _titles(props["run_mode"]) == {"all": "All at once", "step": "One step at a time"}
+    assert _titles(props["gsea_sets"])["MSigDB_Hallmark_2020"] == "MSigDB Hallmark"
     assert props["gsea_sets"]["type"] == "array" and props["gsea_sets"]["default"] == []
-    assert props["run_mode"]["enum"] == ["all", "step"] and "Nothing starts" in seen["message"]
+    assert _consts(props["run_mode"]) == ["all", "step"] and "Nothing starts" in seen["message"]
     assert r["ok"] and r["data"]["answered_in_form"]
     a = r["data"]["answers"]
     assert a["project"] == "ppard-cd8" and a["run_mode"] == "all"
@@ -478,3 +493,50 @@ def test_no_form_while_samples_need_grouping(bsr_file, fake, folder):  # noqa: F
     r, seen = _call_with_form(card.id, lambda schema: _defaults(schema), "auto")
     assert "schema" not in seen and "answers" not in r["data"]
     assert any(q["id"] == "groups" for rnd in r["data"]["ask"]["rounds"] for q in rnd)
+
+
+def test_design_matrix_is_read_like_a_sample_sheet(bsr_file, fake, tmp_path):  # noqa: F811
+    """A CodeSpringApp design matrix (BSR's guidance format) gives the groups to questions and plan alike."""
+    d = tmp_path / "grid" / "lab" / "example"
+    (d / "fastq").mkdir(parents=True)
+    (d / "manifest").mkdir()
+    lines = ["sample\ttreatment\tfilename"]
+    for s in ("control1", "control2", "treated1", "treated2"):
+        for rd in ("R1", "R2"):
+            (d / "fastq" / f"{s}_{rd}_001.fastq.gz").write_bytes(b"x")
+        lines.append(f"{s[:-1]}_{s[-1]}\t{s[:-1]}\t{s}_R1_001.fastq.gz,{s}_R2_001.fastq.gz")
+    (d / "manifest" / "design_matrix.txt").write_text("\n".join(lines) + "\n")
+    card = data.register(config.settings(), current_user(), d, {"name": "example", "organism": "mouse"})
+    r = run_questions(pipeline="bsr/rnaseq", dataset_id=card.id)
+    assert r["data"]["group_columns"] == {"treatment": ["control", "treated"]}
+    assert not any(q["id"] == "groups" for q in r["data"]["questions"])
+    q = _flat(_ask(r))
+    assert q["deseq2_column"]["options"][0]["label"] == "treatment (Recommended)"
+    p = run_plan(
+        pipeline="bsr/rnaseq",
+        dataset_id=card.id,
+        project="ex1",
+        params={"genome": "mouse_m39", "deseq2_column": "treatment", "deseq2_reference": "control"},
+        questions_id=r["data"]["questions_id"],
+    )
+    assert p["ok"], p
+    assert "samples from manifest/design_matrix.txt" in p["say"]
+    row = next(x for x in fake.calls[-1][1]["samples"] if x["sample"] == "treated_2")
+    assert row["treatment"] == "treated"
+    assert row["fastq_1"] == str(d / "fastq" / "treated2_R1_001.fastq.gz")
+    assert row["fastq_2"] == str(d / "fastq" / "treated2_R2_001.fastq.gz")
+    # a file the design names but the dataset doesn't have: run_plan says which
+    (d / "manifest" / "design_matrix.txt").write_text(
+        "\n".join([*lines, "x_1\tcontrol\tmissing_R1.fastq.gz"]) + "\n"
+    )
+    bad = run_plan(
+        pipeline="bsr/rnaseq",
+        dataset_id=card.id,
+        project="ex2",
+        params={"genome": "mouse_m39"},
+        questions_id=run_questions(pipeline="bsr/rnaseq", dataset_id=card.id)["data"]["questions_id"],
+    )
+    assert (
+        bad["error"]["code"] == "INVALID_INPUT"
+        and "'missing_R1.fastq.gz', which is not in the dataset" in bad["error"]["message"]
+    )

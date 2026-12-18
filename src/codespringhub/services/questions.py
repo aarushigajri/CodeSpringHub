@@ -10,6 +10,19 @@ Each question gets a suggested answer, and says where it came from, in this orde
 the person's last answer (only for questions marked `remember`, kept in their own ~/.codespring,
 which BSR can't read), then the question file's suggestion (from the dataset, or a fixed value),
 then the pipeline's default.
+
+The samples come from the same place run_plan takes them (runs.dataset_rows): the pipeline's sample
+sheet, else a CodeSpringApp design matrix, else the FASTQ names. With no groups there, `groups`
+proposes groupings from the sample names.
+
+How the person is asked, best first (run_questions tries them in this order):
+
+    1. a form the chat app draws (MCP elicitation): form_model, answers back as data.answers.
+       Not used while the samples need grouping: one page can't change later options.
+    2. clickable rounds the chat asks with its own multiple-choice tool: picker, in data.ask
+    3. a numbered list: say
+
+All three use the same questions, suggestions and BSR's option wording from the question file.
 """
 
 from __future__ import annotations
@@ -26,6 +39,7 @@ import yaml
 
 from ..core import user_space
 from ..core.config import Settings
+from ..core.errors import HubError
 from . import data, runs
 
 SPECIAL = ("project", "run_mode", "groups", "extras")
@@ -130,13 +144,10 @@ def sample_groups(card: data.Card | None, m: dict[str, Any]) -> tuple[list[str],
         return [], {}
     columns = sheet_decl.get("columns") or {}
     entries, _ = data.walk(card)
-    sheet = runs.find_sheet(entries, columns)
-    if sheet is not None:
-        rows = runs._read_rows(sheet)
-    elif "fastq_1" in columns:
-        rows, _ = runs.rows_from_fastqs(entries)
-    else:
-        rows = []
+    try:
+        rows = runs.dataset_rows(entries, columns)[0]  # the same rows run_plan will use
+    except HubError:
+        rows = []  # e.g. a design file naming a missing FASTQ: run_plan says so
     levels: dict[str, set[str]] = {}
     for r in rows:
         for k, v in runs._group_columns(r, columns).items():
@@ -332,8 +343,6 @@ def build(cfg: Settings, user: str, m: dict[str, Any], card: data.Card | None) -
             item["when"] = str(q["when"])
         if q.get("header"):
             item["header"] = str(q["header"])[:12]
-        if isinstance(q.get("picks"), list):
-            item["picks"] = list(q["picks"])
         if isinstance(q.get("options"), list):
             item["options"] = [o for o in q["options"] if isinstance(o, dict) and "label" in o]
         if isinstance(q.get("labels"), dict):
@@ -597,9 +606,7 @@ def _generic(q: dict[str, Any]) -> tuple[list[dict[str, Any]], bool]:
     if "suggested" in q and not multi and sugg not in values and sugg not in (None, ""):
         values = [sugg, *values]
     if multi and isinstance(sugg, list):
-        values = [*sugg, *[p for p in q.get("picks", []) if p not in sugg], *values]
-    elif multi:
-        values = [*q.get("picks", []), *values]
+        values = [*sugg, *values]  # the suggested ones first
     seen: list[Any] = []
     for v in values:
         if v not in seen:
@@ -834,6 +841,22 @@ def _enum(values: list[Any]) -> Any:
     return Literal[tuple(str(v) for v in values)]
 
 
+def _scalar(v: Any) -> bool:
+    return isinstance(v, str | int | float) and not isinstance(v, bool)
+
+
+def _titled(choices: list[Any], titles: dict[str, str], multi: bool) -> Any:
+    """Form choices with titles (the spec's oneOf/anyOf of const + title) instead of a bare enum."""
+    consts = [{"const": str(c), "title": titles.get(str(c), str(c))} for c in choices]
+
+    def edit(schema: dict[str, Any]) -> None:
+        target = schema.get("items", schema) if multi else schema
+        target.pop("enum", None)
+        target["anyOf" if multi else "oneOf"] = consts
+
+    return edit
+
+
 def form_fits(qs: dict[str, Any]) -> bool:
     """A one-page form can't change the control's options after a grouping is picked, so when the
     samples still need grouping (the `groups` question) the chat asks in rounds instead."""
@@ -894,6 +917,17 @@ def form_fields(qs: dict[str, Any]) -> dict[str, tuple[Any, Any]]:
             choices = [c for c in groups if c != group_col]
             if groups and not choices:
                 continue  # no other column to account for
+        if qid == "genome" and choices and isinstance(sugg, str) and "_" in sugg:
+            kind_ = sugg.split("_", 1)[0]  # the dataset's organism first, as in the chat
+            choices = sorted(choices, key=lambda v: not str(v).startswith(kind_ + "_"))
+        if choices:
+            # the same words as the chat's clickable options (BSR's labels), not the raw values
+            titles = {str(o["value"]): o["label"] for o in q.get("options") or [] if _scalar(o.get("value"))}
+            if qid == "run_mode":
+                titles = {**{k: v[0].upper() + v[1:] for k, v in RUN_MODES.items()}, **titles}
+            titles[SKIP] = "Skip differential expression"
+            if any(titles.get(str(c), str(c)) != str(c) for c in choices):
+                meta["json_schema_extra"] = _titled(choices, titles, kind == "list")
         if kind == "bool":
             fields[qid] = (bool, Field(default=bool(sugg), **meta))
         elif kind == "list" and choices:

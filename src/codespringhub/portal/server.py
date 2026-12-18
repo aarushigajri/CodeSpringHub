@@ -201,7 +201,7 @@ def create_app(cfg: Settings, user: str, *, dist: Path | None = None) -> FastAPI
         need_session(request)
         docs = personal.list_docs(space)
         context_empty = personal.context_is_empty(space.context_page.read_text(encoding="utf-8"))
-        cards = data.cards(cfg, user)
+        cards = [c for c in data.cards(cfg, user) if not c.shared]  # the person's own; BSR's are extra
         return ok(
             {
                 "user": user,

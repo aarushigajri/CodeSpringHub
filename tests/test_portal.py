@@ -517,3 +517,17 @@ def test_launcher_open_portal(cfg, user, portal_up, client):
     assert activity(cfg, user)[0]["attributes"]["hub.channel"] == "launcher"
     with pytest.raises(PermissionError):
         open_portal("someone-else")
+
+
+def test_home_counts_only_own_datasets(cfg, user, client, tmp_path):
+    """BSR's shared example shows on the Data page (marked shared), not in the person's own counts."""
+    shared = cfg.knowledge_dir / "bsr" / "shared" / "datasets"
+    shared.mkdir(parents=True)
+    (tmp_path / "example").mkdir()
+    (shared / "example.yaml").write_text(
+        f"name: Example\nlocation: {tmp_path / 'example'}\nassay: bulk RNA-seq\n"
+    )
+    sign_in(cfg, user, client)
+    assert client.get("/api/me").json()["data"]["counts"]["datasets"] == 0
+    listed = client.get("/api/datasets").json()["data"]["datasets"]
+    assert [(d["id"], d.get("shared")) for d in listed] == [("ds:bsr/example", True)]

@@ -239,6 +239,71 @@ def find_sheet(entries: list[data.Entry], columns: dict[str, Any]) -> data.Entry
     return sorted(candidates, key=lambda c: c[:3])[0][3] if candidates else None
 
 
+def find_design(entries: list[data.Entry]) -> data.Entry | None:
+    """A CodeSpringApp design matrix: a table with `sample` and `filename` (R1,R2 for paired-end)."""
+    found = []
+    for e in entries:
+        kind = data.file_type(e.rel)
+        if kind not in ("table", "text") or e.size > 5_000_000:
+            continue  # CodeSpringApp writes design_matrix.txt, tab-separated
+        if kind == "text":
+            try:
+                with e.path.open(encoding="utf-8", errors="replace") as fh:
+                    first = fh.readline()
+            except OSError:
+                continue
+            header = [c.strip() for c in first.replace(",", "\t").split("\t")]
+        else:
+            header = _header(e)
+        if {"sample", "filename"} <= set(header):
+            name = e.rel.rsplit("/", 1)[-1].lower()
+            found.append((not name.startswith("design"), e.rel.count("/"), e.rel, e))
+    return sorted(found, key=lambda c: c[:3])[0][3] if found else None
+
+
+def rows_from_design(design: data.Entry, entries: list[data.Entry]) -> list[dict[str, str]]:
+    """Sample rows from a design matrix, as BSR's guidance writes it: `filename` is R1,R2 for
+    paired-end, lanes separated by ';' (R1,R2;R1,R2). File names are found anywhere in the dataset."""
+    by_name: dict[str, list[data.Entry]] = {}
+    for e in entries:
+        by_name.setdefault(e.rel.rsplit("/", 1)[-1], []).append(e)
+    rows = []
+    for r in _read_rows(design):
+        files = r.pop("filename", "")
+        r1: list[str] = []
+        r2: list[str] = []
+        for lane in [x for x in files.split(";") if x.strip()]:
+            parts = [x.strip() for x in lane.split(",") if x.strip()]
+            for read, name in zip((r1, r2), parts[:2], strict=False):
+                hits = by_name.get(name.rsplit("/", 1)[-1], [])
+                if len(hits) != 1:
+                    raise InvalidInput(
+                        f"The design file {design.rel} names {name!r}, which is "
+                        + ("in the dataset more than once." if hits else "not in the dataset."),
+                        "Correct the design file, or add a sample sheet with full paths.",
+                    )
+                read.append(str(hits[0].path))
+        rows.append({**r, "fastq_1": ";".join(r1), "fastq_2": ";".join(r2)})
+    return rows
+
+
+def dataset_rows(
+    entries: list[data.Entry], columns: dict[str, Any]
+) -> tuple[list[dict[str, str]], str | None, str, list[str]]:
+    """(rows, the sheet they came from, "sheet" or "file names", warnings): the pipeline's own sample
+    sheet, else a CodeSpringApp design matrix, else FASTQ file names."""
+    sheet = find_sheet(entries, columns)
+    if sheet is not None:
+        return _read_rows(sheet), sheet.rel, "sheet", []
+    if "fastq_1" not in columns:
+        return [], None, "", []
+    design = find_design(entries)
+    if design is not None:
+        return rows_from_design(design, entries), design.rel, "sheet", []
+    rows, warns = rows_from_fastqs(entries)
+    return rows, None, "file names", warns
+
+
 def rows_from_fastqs(entries: list[data.Entry]) -> tuple[list[dict[str, str]], list[str]]:
     """Sample rows from FASTQ names. Returns (rows, warnings)."""
     samples: dict[str, dict[str, list[tuple[str, str]]]] = {}
@@ -340,21 +405,14 @@ def build(
             raise InvalidInput(f"{pipeline_id} needs a dataset (dataset_id).")
         columns = sheet_decl.get("columns") or {}
         entries, _ = data.walk(card)
-        sheet = find_sheet(entries, columns)
-        if sheet is not None:
-            rows = _read_rows(sheet)
-            built.sheet = sheet.rel
+        rows, built.sheet, origin, warns = dataset_rows(entries, columns)
+        built.warnings += warns
+        if origin == "sheet":
             for r in rows:
                 for c, d in columns.items():
                     if (d or {}).get("type") == "path" and r.get(c):
                         r[c] = ";".join(str(p) for p in _path_values(r[c], card.location))
-            sources = {r.get("sample", ""): "sheet" for r in rows}
-        elif "fastq_1" in columns:
-            rows, warns = rows_from_fastqs(entries)
-            built.warnings += warns
-            sources = {r["sample"]: "file names" for r in rows}
-        else:
-            rows = []
+        sources = {r.get("sample", ""): origin for r in rows} if origin else {}
         rows = _apply_groups(cfg, user, rows, groups, columns, card, sources)
         if not rows:
             raise InvalidInput(

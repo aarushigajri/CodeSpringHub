@@ -42,8 +42,9 @@ export function Data() {
                       {details ? <span className="mono"> · {d.id}</span> : null}
                     </div>
                   </span>
+                  {d.shared ? <span className="chip ok">shared by BSR</span> : null}
                   {d.sensitive ? <span className="chip">sensitive</span> : null}
-                  {!d.card_complete ? <span className="chip warn">needs details</span> : null}
+                  {!d.card_complete && !d.shared ? <span className="chip warn">needs details</span> : null}
                 </button>
               </li>
             ))}
@@ -79,14 +80,19 @@ function DatasetView({ id, onChanged }: { id: string; onChanged: () => void }) {
     <>
       <div className="frame-head">
         <h2 style={{ margin: 0 }}>{card.name}</h2>
-        <button className="btn small" onClick={() => setEditing(!editing)}>
-          {editing ? "Close" : "Edit card"}
-        </button>
+        {card.shared ? (
+          <span className="chip ok">shared by BSR</span>
+        ) : (
+          <button className="btn small" onClick={() => setEditing(!editing)}>
+            {editing ? "Close" : "Edit card"}
+          </button>
+        )}
       </div>
       {details ? <p className="mono small muted">{card.id}</p> : null}
       <Warnings list={r.reply?.warnings} />
-      {missing.length ? <div className="notice warn">Missing on the card: {missing.join(", ")}. Claude can help fill these in.</div> : null}
-      {editing ? (
+      {card.shared ? <p className="small muted">BSR's example for everyone: run pipelines on it from Claude; only BSR changes its card.</p> : null}
+      {missing.length && !card.shared ? <div className="notice warn">Missing on the card: {missing.join(", ")}. Claude can help fill these in.</div> : null}
+      {editing && !card.shared ? (
         <CardForm
           card={card}
           onSaved={() => {

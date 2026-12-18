@@ -65,41 +65,37 @@ All notable changes, newest first. Versions follow semantic versioning (decision
   the reconnect helper, laptop/connect.py, carried over from v1), then claude_done records the setup
   and opens Settings. The portal's Connect Claude card (Settings, and the Home map's Connection node)
   shows not set up, waiting or connected, with manual and Claude Code settings. open_portal takes a page.
-- Two-way run planning: new run_questions asks the person's choices before a plan (project name,
-  genome, what to compare and the control group, covariates, GSEA, extra quantifiers, run mode), each
-  with a suggested answer and where it came from (their last run, their dataset, BSR, the pipeline).
-  Questions live in a file per pipeline (knowledge/bsr/shared/run-questions/, BSR edits it without
-  code) or in the pipeline's csp description under `questions:`; other pipelines get an automatic
-  list. run_plan makes no plan until the questions were shown (questions_id), lists "Your choices"
-  apart from "BSR defaults (unchanged)", and ends "Start it, or tell me what to change." Answers to
-  `remember` questions are kept in the person's own ~/.codespring/run-answers.json (0600), never in
-  BSR's space.
+- Two-way run planning (Aarushi and James): run_questions asks the person's choices before a plan,
+  and run_plan makes no plan until they were asked (questions_id).
+  - Questions: project name, genome, sample groups (when the sheet has none), compare by, control,
+    comparisons, covariates, pathway gene sets, optional tools (RSEM, Kallisto, FastQC on untrimmed
+    reads, one multi-select `extras`), run mode. Each has a suggested answer and where it came from
+    (their last run, their dataset, BSR, the pipeline).
+  - Where they live: a file per pipeline (knowledge/bsr/shared/run-questions/, BSR edits it without
+    code: wording, order, suggestions, and each option's label and description, as v1 had them) or
+    `questions:` in the pipeline's csp description; other pipelines get an automatic list.
+  - Samples come from the same place run_plan takes them: the pipeline's sample sheet, else a
+    CodeSpringApp design matrix (sample, group columns, filename as R1,R2, lanes split by ';'), else
+    the FASTQ names. With no groups, the Hub proposes groupings from the sample names (without the
+    replicate number, or by name part: Pt1_ecto -> ecto/euto, or Pt1/Pt2/Pt3); control, comparisons
+    and covariates follow the picked grouping (`options_by`), and another name part can be a
+    covariate (`adds`).
+  - How they're asked, best first: a form the chat app draws (MCP elicitation, Claude's chat apps on
+    spec 2026-07-28 and Claude Code), with the suggestions filled in and BSR's option wording as
+    titled choices, answers back as `data.answers`; else clickable rounds with Claude's own
+    multiple-choice tool (`data.ask`: up to 3 questions a round, 2 to 4 options each, the recommended
+    one first, never in the same round as a question it depends on; `settled` told, `type_in` typed);
+    else the numbered list (`say`). No form while the samples need grouping: one page can't change the
+    control's options after a grouping is picked.
+  - run_plan lists "Your choices" apart from "BSR defaults (unchanged)" and ends "Start it, or tell
+    me what to change." Answers to `remember` questions are kept in the person's own
+    ~/.codespring/run-answers.json (0600), never in BSR's space.
 - Shared datasets: BSR's example datasets are cards in knowledge/bsr/shared/datasets/ with IDs
   ds:bsr/<name>. Everyone sees them in data_list (marked shared) and can describe, preview and run
   pipelines on them, with results in their own space as usual; nobody can change or re-register them
-  through the Hub. First one: ds:bsr/rnaseq-example, the 6-sample mouse RNA-seq example.
-- Run questions as v1 asked them: every question has clickable options with BSR's wording and a
-  description (gene sets, optional tools, run mode), the recommended one first, and Claude is told to
-  ask them all as choices in rounds rather than as a list. The sample sheet is built by clicking: when
-  it has no groups, the Hub proposes groupings from the sample names (without the replicate number, or
-  by name part, e.g. Pt1_ecto -> ecto/euto, or Pt1/Pt2/Pt3) and the control, comparisons and covariates
-  then follow the picked grouping (`options_by`); another name part can be added as a covariate
-  (`adds`). Optional tools (RSEM, Kallisto, FastQC on untrimmed reads) are one multi-select `extras`
-  question. A question never shares a round with one it depends on. The form (elicitation) shows the optional
-  tools as ticks; while the samples still need grouping, no form is shown and the chat asks in rounds,
-  since a one-page form can't change the control's options after a grouping is picked.
-- Clickable run questions: run_questions also returns `data.ask`, the questions as rounds of up to 3,
-  each with 2 to 4 options and the suggested one first, so a chat with a multiple-choice tool
-  (AskUserQuestion in Claude Code, ask_user_input in Claude) asks them as choices to click instead of
-  a numbered list. A question with nothing to choose between is told (`settled`), one with no options
-  is asked in words (`type_in`); `say` stays as the fallback. Question files may set a short `header`
-  and `picks` (options to offer first); bsr-rnaseq.yaml picks Hallmark, GO BP and Reactome for GSEA.
-- Run questions as a form: when the chat app declares MCP form elicitation (the Claude desktop and web
-  chat on spec 2026-07-28, Claude Code), run_questions asks the person in a form the app draws itself,
-  with the suggestions filled in and choices as dropdowns and checkboxes, so it no longer depends on
-  Claude choosing a picker. Their answers come back as `data.answers` ({project, params, run_mode})
-  with a "Your choices" `say`, and `next` sends Claude straight to run_plan. No form support, a
-  declined or timed-out form, or any error falls back to the chat questions as before.
+  through the Hub. First one: ds:bsr/rnaseq-example, the 6-sample mouse RNA-seq example, planned from
+  its design matrix (treatment: control vs treated). The portal's Data page marks them "shared by BSR" with no edit form,
+  and Home counts only the person's own datasets.
 - Connect page (/connect) replaces the Settings card: status, the five steps, what changes on the
   laptop, other ways (by hand, Claude Code), privacy. claude_done now opens it. claude_config also
   returns the preference line, where to paste it and a marker; the launcher copies the line to the

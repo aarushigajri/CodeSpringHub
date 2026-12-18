@@ -24,10 +24,10 @@
 #   when      ask only once this other question has an answer
 #   required  no plan is made without an answer
 #   header    a 12-character tag for the question when the chat shows clickable choices
-#   picks     options to offer first when the chat shows clickable choices (at most 4 are shown)
-#   options   the clickable options, as BSR words them: label, value, description (at most 4;
-#             the chat adds "Other" for a typed answer). Without them the Hub makes options
-#             from the pipeline's own choices.
+#   options   the options, as BSR words them: label, value, description (at most 4; the chat
+#             adds "Other" for a typed answer). The same words are used in the chat's clickable
+#             choices, in the form the chat app draws, and in the numbered list. Without them the
+#             Hub makes options from the pipeline's own choices.
 #   remember  next time, suggest the person's last answer (kept privately in their ~/.codespring)
 # `see` lists Knowledge pages that explain the choices.
 
