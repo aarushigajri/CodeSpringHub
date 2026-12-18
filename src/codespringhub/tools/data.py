@@ -30,7 +30,8 @@ def _register_hint() -> str:
 
 @hub_tool(
     category="data",
-    purpose="List the person's registered datasets (their Hub IDs, assay, organism, samples).",
+    purpose="List the person's registered datasets, plus BSR's shared example datasets that everyone can "
+    "use (marked shared), with their Hub IDs, assay, organism and samples.",
     use_when='"what data do I have?", or to find a dataset ID before describing, previewing or running.',
     not_for="public references (kb_public_data).",
     example='data_list(assay="bulk RNA-seq")',
@@ -58,6 +59,7 @@ def data_list(
             "sensitive": c.sensitive,
             "added": c.added,
             "card_complete": not c.missing(),
+            **({"shared": True, "shared_by": "BSR"} if c.shared else {}),
         }
         for c in found[:limit]
     ]
@@ -111,7 +113,7 @@ def data_describe(id: str) -> dict[str, Any]:
         "pipelines": pipelines,
         "runs": [
             {"run_id": r["run_id"], "pipeline": r.get("pipeline"), "started": r.get("submitted")}
-            for r in runs.records(cfg, card.owner).values()
+            for r in runs.records(cfg, current_user()).values()
             if r.get("dataset_id") == card.id
         ],
     }
@@ -234,6 +236,7 @@ def data_register(
     if not fields:
         raise InvalidInput("fields is required for update.", f"Fields are {', '.join(data.CARD_FIELDS)}.")
     card = data.get(cfg, user, id)
+    data.check_editable(card)
     clean = data.check_fields(cfg, fields)
     diff = data.changes(card, clean)
     if not diff:

@@ -3,6 +3,7 @@
 import gzip
 import json
 import random
+from pathlib import Path
 
 import openpyxl
 import pytest
@@ -330,3 +331,78 @@ def test_nothing_identifying_is_logged(cfg, card, folder):
         assert secret not in logged
     args = [json.loads(line)["attributes"]["tool.args"] for line in logged.splitlines()]
     assert args[2] == {"action": "update", "id": card.id, "fields": ["description"], "confirmed": False}
+
+
+# ---- BSR's shared datasets ----------------------------------------------------------------------
+
+SHIPPED = Path(__file__).parents[1] / "knowledge/bsr/shared/datasets"
+
+
+@pytest.fixture
+def shared(cfg, folder):
+    """A shared card like the shipped one, pointing at the test folder."""
+    import shutil
+
+    import yaml
+
+    copy = folder.parent / "bsr-example"
+    shutil.copytree(folder, copy)
+    raw = yaml.safe_load((SHIPPED / "rnaseq-example.yaml").read_text())
+    raw["location"] = str(copy)
+    dest = cfg.knowledge_dir / "bsr/shared/datasets"
+    dest.mkdir(parents=True)
+    (dest / "rnaseq-example.yaml").write_text(yaml.safe_dump(raw))
+    return "ds:bsr/rnaseq-example"
+
+
+def test_shipped_shared_cards_are_complete(cfg):
+    import yaml
+
+    names = sorted(p.stem for p in SHIPPED.glob("*.yaml"))
+    assert "rnaseq-example" in names
+    for path in SHIPPED.glob("*.yaml"):
+        raw = yaml.safe_load(path.read_text())
+        assert raw["location"].startswith("/grid/") and raw["sensitivity"] == "standard"
+        for f in data.REQUIRED_FIELDS:
+            assert raw.get(f) not in (None, ""), (path.name, f)
+        assert data.check_fields(cfg, {k: raw[k] for k in data.CARD_FIELDS if k in raw})
+
+
+def test_everyone_sees_shared_datasets(cfg, shared, card, monkeypatch):
+    rows = data_list()["data"]["datasets"]
+    ids = [r["id"] for r in rows]
+    assert ids == [card.id, shared]  # own first, then BSR's
+    row = rows[1]
+    assert (
+        row["shared"]
+        and row["shared_by"] == "BSR"
+        and row["sample_count"] == 6
+        and row["organism"] == "mouse"
+    )
+    assert "shared" not in rows[0]
+    # another person sees it too, without registering anything
+    monkeypatch.setattr("codespringhub.tools.data.current_user", lambda: "someoneelse")
+    monkeypatch.setattr("codespringhub.tools.registry.current_user", lambda: "someoneelse")
+    assert [r["id"] for r in data_list()["data"]["datasets"]] == [shared]
+    d = data_describe(id=shared)
+    assert d["ok"] and d["data"]["card"]["shared"] and d["data"]["files"]
+
+
+def test_shared_dataset_can_be_read_not_changed(cfg, shared, folder):
+    r = data_describe(id=shared)
+    assert r["ok"] and r["data"]["card"]["name"] == "BSR RNA-seq example"
+    no_path(r, folder.parent / "bsr-example")
+    assert data_preview(id=shared, what="files")["ok"]
+    for fields in ({"organism": "human"}, {"sensitivity": "sensitive"}):
+        assert data_register(action="update", id=shared, fields=fields)["error"]["code"] == "FORBIDDEN"
+    assert data.get(cfg, current_user(), shared).organism == "mouse"
+
+
+def test_shared_folder_isnt_registered_again(cfg, shared, folder):
+    with pytest.raises(Exception, match="BSR's shared dataset ds:bsr/rnaseq-example"):
+        data.register(cfg, current_user(), folder.parent / "bsr-example", {"name": "mine"})
+
+
+def test_shared_ids_are_checked(cfg, shared):
+    assert data_describe(id="ds:bsr/missing")["error"]["code"] == "FORBIDDEN"
+    assert data_describe(id="ds:bsr/../x")["error"]["code"] in ("NOT_FOUND", "FORBIDDEN")

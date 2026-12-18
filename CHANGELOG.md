@@ -74,6 +74,10 @@ All notable changes, newest first. Versions follow semantic versioning (decision
   apart from "BSR defaults (unchanged)", and ends "Start it, or tell me what to change." Answers to
   `remember` questions are kept in the person's own ~/.codespring/run-answers.json (0600), never in
   BSR's space.
+- Shared datasets: BSR's example datasets are cards in knowledge/bsr/shared/datasets/ with IDs
+  ds:bsr/<name>. Everyone sees them in data_list (marked shared) and can describe, preview and run
+  pipelines on them, with results in their own space as usual; nobody can change or re-register them
+  through the Hub. First one: ds:bsr/rnaseq-example, the 6-sample mouse RNA-seq example.
 - Clickable run questions: run_questions also returns `data.ask`, the questions as rounds of up to 3,
   each with 2 to 4 options and the suggested one first, so a chat with a multiple-choice tool
   (AskUserQuestion in Claude Code, ask_user_input in Claude) asks them as choices to click instead of
