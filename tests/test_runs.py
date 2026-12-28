@@ -550,6 +550,13 @@ def test_status_next_steps(fake, started, state, steps, next_tools):
     assert "csl_results" not in json.dumps(r)
 
 
+def test_status_count_leaves_out_skipped_steps(fake, started):
+    # A first step that fails, with optional steps skipped, is 0 steps done, not the skipped ones.
+    started.update(state="failed", steps=["failed", "waiting", "skipped"])
+    r = run_status(run_id="rnaseq-exp1")
+    assert "0 of 2 steps done" in r["say"]
+
+
 def test_status_wait_returns_on_change(fake, started, monkeypatch):
     started.update(state="running", steps=["running", "waiting", "waiting"])
     calls = {"n": 0}

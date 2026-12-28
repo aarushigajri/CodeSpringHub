@@ -498,9 +498,11 @@ def run_status(run_id: str | None = None, wait_seconds: int = 0) -> dict[str, An
     jobs = {k: sum(s[f"jobs_{k}"] for s in steps) for k in ("done", "running", "failed")}
     rec = recs.get(run_id) or {}
     started = rec.get("submitted")
-    done_steps = sum(1 for s in steps if s["state"] in ("complete", "skipped"))
+    # Skipped steps never run: leave them out of both counts, so "0 of 7" is not reported as "4 of 11".
+    run_steps = [s for s in steps if s["state"] != "skipped"]
+    done_steps = sum(1 for s in run_steps if s["state"] == "complete")
     current = next((s["name"] for s in steps if s["state"] in ("running", "failed")), None)
-    line = f"{run_id} is {state}: {done_steps} of {len(steps)} steps done"
+    line = f"{run_id} is {state}: {done_steps} of {len(run_steps)} steps done"
     if current:
         line += f", {current} {'failed' if state == 'failed' else 'in progress'}"
     if st.get("paused_after"):
